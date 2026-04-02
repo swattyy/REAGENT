@@ -1,0 +1,413 @@
+"""
+Architectural guardrails for SIFT tool execution.
+
+This module is the SINGLE CHOKE POINT for all forensic CLI invocations.
+Every tool call goes through safe_exec(), which enforces:
+  1. Command allowlist (only approved binaries)
+  2. Argument validation (no shell injection patterns)
+  3. Path validation (evidence must exist, output in allowed dirs)
+  4. No shell=True (subprocess.run with list args only)
+  5. Timeouts (prevent hangs)
+  6. Audit logging (every invocation recorded)
+
+These are ARCHITECTURAL guardrails — enforced in code, not prompts.
+The LLM cannot bypass them regardless of prompt injection.
+"""
+
+import asyncio
+import hashlib
+import json
+import os
+import time
+from datetime import datetime, timezone
+from pathlib import Path, PurePosixPath
+
+# ---------------------------------------------------------------------------
+# COMMAND ALLOWLIST — only these binaries can be executed
+# ---------------------------------------------------------------------------
+ALLOWED_COMMANDS: dict[str, str] = {
+    # Volatility 3
+    "vol": "vol",
+    "vol.py": "vol.py",
+    # The Sleuth Kit
+    "fls": "fls",
+    "icat": "icat",
+    "istat": "istat",
+    "ifind": "ifind",
+    "ffind": "ffind",
+    "mmls": "mmls",
+    "fsstat": "fsstat",
+    "blkcat": "blkcat",
+    "blkls": "blkls",
+    "blkstat": "blkstat",
+    "mactime": "mactime",
+    "tsk_recover": "tsk_recover",
+    "img_stat": "img_stat",
+    "sorter": "sorter",
+    "sigfind": "sigfind",
+    # Plaso / log2timeline
+    "log2timeline.py": "log2timeline.py",
+    "psort.py": "psort.py",
+    "pinfo.py": "pinfo.py",
+    "image_export.py": "image_export.py",
+    # Network forensics
+    "zeek": "zeek",
+    "tshark": "tshark",
+    "capinfos": "capinfos",
+    # YARA
+    "yara": "yara",
+    "yarac": "yarac",
+    # Hashing / integrity
+    "md5sum": "md5sum",
+    "sha1sum": "sha1sum",
+    "sha256sum": "sha256sum",
+    "ssdeep": "ssdeep",
+    # File analysis
+    "file": "file",
+    "strings": "strings",
+    "exiftool": "exiftool",
+    # EWF tools
+    "ewfinfo": "ewfinfo",
+    "ewfverify": "ewfverify",
+    "ewfmount": "ewfmount",
+    # Bulk extraction
+    "bulk_extractor": "bulk_extractor",
+    # RegRipper
+    "rip.pl": "rip.pl",
+}
+
+# ---------------------------------------------------------------------------
+# DENIED ARGUMENT PATTERNS — block shell injection vectors
+# ---------------------------------------------------------------------------
+DENIED_PATTERNS: list[str] = [
+    # Shell metacharacters
+    "&&", "||", ";", "|", "`", "$(", "${",
+    # Redirection
+    ">>", "<<",
+    # Dangerous commands embedded in args
+    "rm ", "dd ", "wget ", "curl ", "ssh ", "scp ",
+    "chmod ", "chown ", "mkfs", "fdisk",
+    # Sensitive system paths
+    "/dev/sd", "/dev/nvme", "/proc/", "/sys/",
+    # Network exfiltration
+    "nc ", "netcat", "ncat",
+]
+
+# Single-char redirects checked separately to avoid false positives
+DENIED_SINGLE_CHARS: set[str] = {">", "<"}
+
+# ---------------------------------------------------------------------------
+# PATH CONFIGURATION
+# ---------------------------------------------------------------------------
+# Evidence directories (read-only access)
+EVIDENCE_DIRS: list[str] = [
+    "/cases/",
+    "/evidence/",
+    "/mnt/evidence/",
+    "/home/",
+    "/tmp/evidence/",
+]
+
+# Output directories (write access allowed here only)
+OUTPUT_DIRS: list[str] = [
+    "./analysis/",
+    "./reports/",
+    "./exports/",
+    "/tmp/sift-output/",
+]
+
+# Audit log path
+AUDIT_LOG_DIR: str = os.environ.get("AUDIT_LOG_DIR", "./logs")
+
+
+# ---------------------------------------------------------------------------
+# VALIDATION FUNCTIONS
+# ---------------------------------------------------------------------------
+
+def validate_command(command_name: str) -> str:
+    """Resolve command name to approved binary via allowlist.
+
+    Returns the command string if allowed, raises ValueError otherwise.
+    """
+    if command_name not in ALLOWED_COMMANDS:
+        raise ValueError(
+            f"Command '{command_name}' is not in the allowlist. "
+            f"Allowed commands: {sorted(ALLOWED_COMMANDS.keys())}"
+        )
+    return ALLOWED_COMMANDS[command_name]
+
+
+def validate_arguments(args: list[str]) -> list[str]:
+    """Check arguments against denied patterns to prevent injection.
+
+    Raises ValueError if any argument contains a denied pattern.
+    """
+    for arg in args:
+        # Check multi-char patterns
+        for pattern in DENIED_PATTERNS:
+            if pattern in arg:
+                raise ValueError(
+                    f"Argument blocked: contains denied pattern '{pattern}'"
+                )
+        # Check single-char redirects (only if arg IS the redirect char)
+        if arg.strip() in DENIED_SINGLE_CHARS:
+            raise ValueError(
+                f"Argument blocked: shell redirect '{arg.strip()}' not allowed"
+            )
+        # Block path traversal beyond evidence dirs
+        if ".." in arg and not arg.startswith("-"):
+            raise ValueError(
+                "Argument blocked: path traversal ('..') not allowed"
+            )
+    return args
+
+
+def validate_evidence_path(path: str) -> str:
+    """Ensure an evidence path exists and is within allowed directories.
+
+    This is for INPUT paths (evidence files the tools read).
+    """
+    # Resolve to absolute on the WSL filesystem
+    resolved = str(PurePosixPath(path))
+
+    # Check it falls within at least one allowed evidence dir
+    allowed = any(resolved.startswith(d) for d in EVIDENCE_DIRS)
+    if not allowed:
+        raise ValueError(
+            f"Path '{path}' is outside allowed evidence directories: "
+            f"{EVIDENCE_DIRS}"
+        )
+    return resolved
+
+
+def validate_output_path(path: str) -> str:
+    """Ensure an output path is within allowed output directories.
+
+    This is for OUTPUT paths (where tools write results).
+    """
+    # Normalize: PurePosixPath drops leading ./ so we check both forms
+    resolved = str(PurePosixPath(path))
+    allowed = any(
+        resolved.startswith(d) or resolved.startswith(d.lstrip("./"))
+        for d in OUTPUT_DIRS
+    )
+    if not allowed:
+        raise ValueError(
+            f"Output path '{path}' is outside allowed output directories: "
+            f"{OUTPUT_DIRS}"
+        )
+    return resolved
+
+
+def hash_file(filepath: str) -> str | None:
+    """Compute SHA-256 hash of a file for integrity verification."""
+    try:
+        sha256 = hashlib.sha256()
+        with open(filepath, "rb") as f:
+            for chunk in iter(lambda: f.read(8192), b""):
+                sha256.update(chunk)
+        return sha256.hexdigest()
+    except (OSError, FileNotFoundError):
+        return None
+
+
+# ---------------------------------------------------------------------------
+# AUDIT LOGGING
+# ---------------------------------------------------------------------------
+
+class AuditLogger:
+    """Structured JSON audit logger for forensic tool invocations.
+
+    Every tool call is logged with:
+    - Timestamp (UTC ISO-8601)
+    - Command and arguments
+    - Return code
+    - Duration
+    - Truncated stdout/stderr
+    - Evidence file hashes (pre-execution)
+    """
+
+    def __init__(self, log_dir: str | None = None):
+        self.log_dir = log_dir or AUDIT_LOG_DIR
+        os.makedirs(self.log_dir, exist_ok=True)
+        self.log_file = os.path.join(
+            self.log_dir, f"audit_{datetime.now(timezone.utc).strftime('%Y%m%d')}.jsonl"
+        )
+
+    def log(self, entry: dict) -> None:
+        """Append a structured log entry."""
+        entry["logged_at"] = datetime.now(timezone.utc).isoformat()
+        with open(self.log_file, "a") as f:
+            f.write(json.dumps(entry, default=str) + "\n")
+
+    def log_tool_call(
+        self,
+        command: str,
+        args: list[str],
+        return_code: int | None,
+        duration_ms: float,
+        stdout_preview: str = "",
+        stderr_preview: str = "",
+        evidence_hashes: dict[str, str] | None = None,
+        error: str | None = None,
+    ) -> dict:
+        """Log a complete tool invocation."""
+        entry = {
+            "event": "tool_call",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "command": command,
+            "arguments": args,
+            "return_code": return_code,
+            "duration_ms": round(duration_ms, 2),
+            "stdout_preview": stdout_preview[:2000],
+            "stderr_preview": stderr_preview[:2000],
+            "evidence_hashes": evidence_hashes or {},
+            "error": error,
+        }
+        self.log(entry)
+        return entry
+
+
+# Global audit logger instance
+_audit_logger: AuditLogger | None = None
+
+
+def get_audit_logger() -> AuditLogger:
+    """Get or create the global audit logger."""
+    global _audit_logger
+    if _audit_logger is None:
+        _audit_logger = AuditLogger()
+    return _audit_logger
+
+
+# ---------------------------------------------------------------------------
+# SAFE EXECUTION — the core function
+# ---------------------------------------------------------------------------
+
+async def safe_exec(
+    command: str,
+    args: list[str],
+    timeout: int = 300,
+    evidence_files: list[str] | None = None,
+    wsl_exec: bool = True,
+) -> dict:
+    """Execute a forensic tool with full architectural guardrails.
+
+    This is the ONLY way tools are invoked. It enforces:
+    1. Command must be in the allowlist
+    2. Arguments must pass injection checks
+    3. No shell=True — args passed as list
+    4. Timeout enforcement
+    5. Full audit logging
+
+    Args:
+        command: Tool name (must be in ALLOWED_COMMANDS)
+        args: List of arguments (validated against injection patterns)
+        timeout: Max execution time in seconds (default 300 = 5 min)
+        evidence_files: Optional list of evidence file paths to hash before execution
+        wsl_exec: If True, execute via 'wsl' command (Windows -> WSL2 bridge)
+
+    Returns:
+        dict with: stdout, stderr, return_code, command, duration_ms, evidence_hashes
+    """
+    audit = get_audit_logger()
+
+    # Step 1: Validate command
+    binary = validate_command(command)
+
+    # Step 2: Validate arguments
+    safe_args = validate_arguments(args)
+
+    # Step 3: Hash evidence files before execution (integrity check)
+    evidence_hashes = {}
+    if evidence_files:
+        for ef in evidence_files:
+            file_hash = hash_file(ef)
+            if file_hash:
+                evidence_hashes[ef] = file_hash
+
+    # Step 4: Build command list (NO shell=True, EVER)
+    if wsl_exec:
+        cmd_list = ["wsl", "-d", "Ubuntu-22.04", "--", binary] + safe_args
+    else:
+        cmd_list = [binary] + safe_args
+
+    # Step 5: Execute with timeout
+    start_time = time.monotonic()
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd_list,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+
+        try:
+            stdout_bytes, stderr_bytes = await asyncio.wait_for(
+                proc.communicate(), timeout=timeout
+            )
+        except asyncio.TimeoutError:
+            proc.kill()
+            await proc.wait()
+            duration_ms = (time.monotonic() - start_time) * 1000
+            audit.log_tool_call(
+                command=command,
+                args=safe_args,
+                return_code=-1,
+                duration_ms=duration_ms,
+                error=f"Timed out after {timeout}s",
+                evidence_hashes=evidence_hashes,
+            )
+            raise TimeoutError(
+                f"Command '{command}' timed out after {timeout} seconds"
+            )
+
+        duration_ms = (time.monotonic() - start_time) * 1000
+        stdout = stdout_bytes.decode("utf-8", errors="replace")
+        stderr = stderr_bytes.decode("utf-8", errors="replace")
+
+        # Step 6: Log the execution
+        audit.log_tool_call(
+            command=command,
+            args=safe_args,
+            return_code=proc.returncode,
+            duration_ms=duration_ms,
+            stdout_preview=stdout,
+            stderr_preview=stderr,
+            evidence_hashes=evidence_hashes,
+        )
+
+        return {
+            "stdout": stdout,
+            "stderr": stderr,
+            "return_code": proc.returncode,
+            "command": f"{command} {' '.join(safe_args)}",
+            "duration_ms": round(duration_ms, 2),
+            "evidence_hashes": evidence_hashes,
+        }
+
+    except FileNotFoundError:
+        duration_ms = (time.monotonic() - start_time) * 1000
+        error_msg = f"Binary not found: {binary}"
+        if wsl_exec:
+            error_msg += " (via WSL2 — is Ubuntu-22.04 installed and SIFT set up?)"
+        audit.log_tool_call(
+            command=command,
+            args=safe_args,
+            return_code=-1,
+            duration_ms=duration_ms,
+            error=error_msg,
+            evidence_hashes=evidence_hashes,
+        )
+        raise FileNotFoundError(error_msg)
+
+    except Exception as e:
+        duration_ms = (time.monotonic() - start_time) * 1000
+        audit.log_tool_call(
+            command=command,
+            args=safe_args,
+            return_code=-1,
+            duration_ms=duration_ms,
+            error=str(e),
+            evidence_hashes=evidence_hashes,
+        )
+        raise

@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "sift-forensics": {
+      "command": "docker",
+      "args": [
+        "run", "--rm", "-i",
+        "-v", "./test_data:/evidence:ro",
+        "-v", "./cases:/cases",
+        "-v", "./logs:/app/logs",
+        "find-evil-sift"
+      ]
+    }
+  }
+}

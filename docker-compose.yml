@@ -1,0 +1,17 @@
+services:
+  sift:
+    build: .
+    container_name: find-evil-sift
+    volumes:
+      # Mount evidence files read-only
+      - ./test_data:/evidence:ro
+      - ./cases:/cases
+      # Output directories
+      - ./logs:/app/logs
+    ports:
+      - "8765:8765"
+    environment:
+      - AUDIT_LOG_DIR=/app/logs
+    read_only: false
+    security_opt:
+      - no-new-privileges:true
