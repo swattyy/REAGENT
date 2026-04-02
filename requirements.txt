@@ -1,0 +1,19 @@
+# FIND EVIL! Hackathon - Dependencies
+# MCP Server
+mcp
+fastmcp
+pydantic
+
+# Agent frameworks
+anthropic
+
+# Forensics tool wrappers
+python-magic
+yara-python
+
+# Logging & audit
+structlog
+rich
+
+# Testing
+pytest

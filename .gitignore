@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+.eggs/
+venv/
+.venv/
+
+# Environment
+.env
+*.key
+*.pem
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Test data (large files)
+test_data/*.raw
+test_data/*.dd
+test_data/*.E01
+test_data/*.vmem
+test_data/*.pcap
+
+# Logs (generated at runtime)
+logs/*.log
+logs/*.json
