@@ -6,9 +6,7 @@
 <title>FIND EVIL! — Architecture Diagram</title>
 <style>
   @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap');
-
   * { margin: 0; padding: 0; box-sizing: border-box; }
-
   body {
     background: #050810;
     color: #94a3b8;
@@ -17,39 +15,26 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: 40px 20px;
+    padding: 40px 20px 60px;
+  }
+  h1 { font-size: 15px; font-weight: 700; letter-spacing: 0.2em; text-transform: uppercase; color: #e8edf5; margin-bottom: 4px; }
+  .subtitle { font-size: 11px; color: #546380; letter-spacing: 0.15em; text-transform: uppercase; margin-bottom: 36px; }
+
+  /* Main grid */
+  .arch-grid {
+    display: grid;
+    grid-template-columns: 280px 50px 280px 50px 300px;
+    grid-template-rows: auto 20px auto 30px auto;
+    width: 960px;
   }
 
-  h1 {
-    font-size: 14px;
-    font-weight: 700;
-    letter-spacing: 0.2em;
-    text-transform: uppercase;
-    color: #e8edf5;
-    margin-bottom: 4px;
-  }
-
-  .subtitle {
-    font-size: 11px;
-    color: #546380;
-    letter-spacing: 0.15em;
-    text-transform: uppercase;
-    margin-bottom: 32px;
-  }
-
-  .diagram {
-    position: relative;
-    width: 1100px;
-    min-height: 720px;
-  }
-
-  /* Security boundary zones */
+  /* Zone wrappers */
   .zone {
-    position: absolute;
     border-radius: 12px;
     border: 1.5px dashed;
+    padding: 16px;
+    position: relative;
   }
-
   .zone-label {
     position: absolute;
     top: -10px;
@@ -57,252 +42,207 @@
     font-family: 'JetBrains Mono', monospace;
     font-size: 9px;
     font-weight: 600;
-    letter-spacing: 0.15em;
+    letter-spacing: 0.12em;
     text-transform: uppercase;
     padding: 2px 10px;
     border-radius: 4px;
   }
 
-  .zone-user {
-    left: 0; top: 0; width: 340px; height: 200px;
-    border-color: #3b82f620;
-    background: #3b82f606;
-  }
+  .zone-user { grid-column: 1; grid-row: 1; border-color: #3b82f620; background: #3b82f606; }
   .zone-user .zone-label { background: #3b82f618; color: #60a5fa; }
 
-  .zone-mcp {
-    left: 380px; top: 0; width: 340px; height: 440px;
-    border-color: #10b98120;
-    background: #10b98106;
-  }
+  .zone-mcp { grid-column: 3; grid-row: 1 / span 3; border-color: #10b98120; background: #10b98106; }
   .zone-mcp .zone-label { background: #10b98118; color: #34d399; }
 
-  .zone-docker {
-    left: 760px; top: 0; width: 340px; height: 440px;
-    border-color: #f59e0b20;
-    background: #f59e0b06;
-  }
+  .zone-docker { grid-column: 5; grid-row: 1; border-color: #f59e0b20; background: #f59e0b06; }
   .zone-docker .zone-label { background: #f59e0b18; color: #fbbf24; }
 
-  .zone-evidence {
-    left: 760px; top: 480px; width: 340px; height: 230px;
-    border-color: #ef444420;
-    background: #ef444406;
-  }
+  .zone-output { grid-column: 1; grid-row: 3 / span 3; border-color: #8b5cf620; background: #8b5cf606; }
+  .zone-output .zone-label { background: #8b5cf618; color: #a78bfa; }
+
+  .zone-evidence { grid-column: 5; grid-row: 3 / span 3; border-color: #ef444420; background: #ef444406; }
   .zone-evidence .zone-label { background: #ef444418; color: #f87171; }
 
-  .zone-output {
-    left: 0; top: 240px; width: 340px; height: 470px;
-    border-color: #8b5cf620;
-    background: #8b5cf606;
+  /* Arrow columns */
+  .arrow-col {
+    display: flex;
+    align-items: center;
+    justify-content: center;
   }
-  .zone-output .zone-label { background: #8b5cf618; color: #a78bfa; }
+  .arrow-col svg { width: 36px; height: 24px; }
 
   /* Component boxes */
   .comp {
-    position: absolute;
     border-radius: 8px;
-    padding: 14px 16px;
+    padding: 12px 14px;
     border: 1px solid #1e2740;
     background: #0c1019;
-    min-width: 140px;
+    margin-bottom: 10px;
   }
-
+  .comp:last-child { margin-bottom: 0; }
   .comp-name {
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 700;
     color: #e8edf5;
-    margin-bottom: 4px;
+    margin-bottom: 3px;
     display: flex;
     align-items: center;
     gap: 6px;
   }
-
   .comp-name .icon {
-    width: 18px;
-    height: 18px;
-    border-radius: 4px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 9px;
-    font-weight: 800;
-    color: white;
-    flex-shrink: 0;
+    width: 18px; height: 18px; border-radius: 4px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 9px; font-weight: 800; color: white; flex-shrink: 0;
   }
-
   .comp-detail {
     font-family: 'JetBrains Mono', monospace;
-    font-size: 9px;
-    color: #546380;
-    line-height: 1.5;
+    font-size: 9px; color: #546380; line-height: 1.5;
   }
+  .comp-detail em { font-style: normal; color: #94a3b8; }
 
-  .comp-detail em {
-    font-style: normal;
-    color: #94a3b8;
+  /* Small tool cards in docker zone */
+  .tool-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .tool-card {
+    border-radius: 6px;
+    padding: 8px 10px;
+    border: 1px solid #1e2740;
+    background: #0c1019;
+  }
+  .tool-card .name {
+    font-size: 10px; font-weight: 700; color: #e8edf5;
+    display: flex; align-items: center; gap: 5px; margin-bottom: 2px;
+  }
+  .tool-card .name .icon {
+    width: 14px; height: 14px; border-radius: 3px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 7px; font-weight: 800; color: white; flex-shrink: 0;
+    background: linear-gradient(135deg, #f59e0b, #d97706);
+  }
+  .tool-card .info {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 8px; color: #546380; line-height: 1.4;
   }
 
   /* Guardrail badges */
   .guardrail {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
+    display: inline-flex; align-items: center; gap: 4px;
     font-family: 'JetBrains Mono', monospace;
-    font-size: 8px;
-    font-weight: 600;
-    letter-spacing: 0.05em;
-    padding: 3px 8px;
-    border-radius: 4px;
-    margin: 2px 2px 0 0;
+    font-size: 8px; font-weight: 600; letter-spacing: 0.05em;
+    padding: 3px 7px; border-radius: 4px; margin: 2px 2px 0 0;
   }
-
-  .guardrail-arch {
-    background: #10b98115;
-    color: #34d399;
-    border: 1px solid #10b98130;
-  }
-
-  .guardrail-prompt {
-    background: #f59e0b10;
-    color: #fbbf24;
-    border: 1px solid #f59e0b25;
-  }
-
+  .guardrail-arch { background: #10b98115; color: #34d399; border: 1px solid #10b98130; }
+  .guardrail-prompt { background: #f59e0b10; color: #fbbf24; border: 1px solid #f59e0b25; }
   .guardrail::before {
-    content: '';
-    width: 5px;
-    height: 5px;
-    border-radius: 50%;
-    flex-shrink: 0;
+    content: ''; width: 5px; height: 5px; border-radius: 50%; flex-shrink: 0;
   }
-
   .guardrail-arch::before { background: #10b981; }
   .guardrail-prompt::before { background: #f59e0b; }
 
-  /* Connection lines - SVG overlay */
-  .connections {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    pointer-events: none;
+  /* Bottom guardrails panel */
+  .guardrails-section {
+    width: 960px;
+    margin-top: 24px;
+    border-radius: 12px;
+    border: 1.5px solid #10b98125;
+    background: #10b98108;
+    padding: 20px 24px;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 16px 24px;
   }
-
-  .conn-line {
-    stroke-width: 1.5;
-    fill: none;
+  .guardrails-section h3 {
+    grid-column: 1 / -1;
+    font-size: 10px; font-weight: 700; letter-spacing: 0.15em;
+    text-transform: uppercase; color: #34d399;
   }
+  .gr-list {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px 20px;
+  }
+  .gr-item {
+    display: flex; align-items: flex-start; gap: 8px;
+  }
+  .gr-item .badge {
+    flex-shrink: 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 8px; font-weight: 600;
+    padding: 2px 6px; border-radius: 3px; text-align: center;
+  }
+  .badge-arch { background: #10b98118; color: #34d399; border: 1px solid #10b98130; }
+  .badge-prompt { background: #f59e0b12; color: #fbbf24; border: 1px solid #f59e0b25; }
+  .gr-item .desc { font-size: 10px; color: #94a3b8; line-height: 1.4; }
+  .gr-item .desc strong { color: #e8edf5; font-weight: 600; }
 
-  .conn-arrow {
-    fill: currentColor;
+  /* Read-only callout */
+  .ro-callout {
+    border-radius: 8px;
+    padding: 10px 14px;
+    border: 1px solid #ef444430;
+    background: #ef44440a;
+    margin-top: 10px;
+  }
+  .ro-callout .name {
+    font-size: 10px; font-weight: 700; color: #f87171;
+    display: flex; align-items: center; gap: 5px; margin-bottom: 2px;
+  }
+  .ro-callout .name .icon {
+    width: 14px; height: 14px; border-radius: 3px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 7px; font-weight: 800; color: white; flex-shrink: 0;
+    background: linear-gradient(135deg, #ef4444, #dc2626);
+  }
+  .ro-callout .info {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 8px; color: #546380; line-height: 1.5;
+  }
+  .ro-callout .info em { font-style: normal; color: #94a3b8; }
+
+  /* Output sub-grid */
+  .out-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .out-card {
+    border-radius: 6px;
+    padding: 8px 10px;
+    border: 1px solid #1e2740;
+    background: #0c1019;
+  }
+  .out-card .name {
+    font-size: 10px; font-weight: 700; color: #e8edf5;
+    display: flex; align-items: center; gap: 5px; margin-bottom: 2px;
+  }
+  .out-card .name .icon {
+    width: 14px; height: 14px; border-radius: 3px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 7px; font-weight: 800; color: white; flex-shrink: 0;
+    background: linear-gradient(135deg, #8b5cf6, #7c3aed);
+  }
+  .out-card .info {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 8px; color: #546380; line-height: 1.4;
   }
 
   /* Legend */
   .legend {
-    margin-top: 32px;
-    display: flex;
-    gap: 24px;
-    align-items: center;
-    padding: 14px 24px;
-    border-radius: 8px;
-    border: 1px solid #1e2740;
-    background: #0c1019;
+    margin-top: 24px; display: flex; gap: 20px; align-items: center;
+    padding: 12px 20px; border-radius: 8px;
+    border: 1px solid #1e2740; background: #0c1019;
   }
-
   .legend-title {
-    font-size: 9px;
-    font-weight: 700;
-    letter-spacing: 0.15em;
-    text-transform: uppercase;
-    color: #546380;
-    margin-right: 8px;
+    font-size: 9px; font-weight: 700; letter-spacing: 0.12em;
+    text-transform: uppercase; color: #546380; margin-right: 4px;
   }
-
-  .legend-item {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 10px;
-    color: #94a3b8;
-  }
-
-  .legend-swatch {
-    width: 24px;
-    height: 3px;
-    border-radius: 2px;
-  }
-
-  .legend-box {
-    width: 14px;
-    height: 14px;
-    border-radius: 3px;
-    border: 1.5px dashed;
-  }
-
-  /* Guardrails panel */
-  .guardrails-panel {
-    position: absolute;
-    left: 380px;
-    top: 480px;
-    width: 340px;
-    height: 230px;
-    border-radius: 12px;
-    border: 1.5px solid #10b98130;
-    background: #10b98108;
-    padding: 20px;
-  }
-
-  .guardrails-panel h3 {
-    font-size: 10px;
-    font-weight: 700;
-    letter-spacing: 0.15em;
-    text-transform: uppercase;
-    color: #34d399;
-    margin-bottom: 12px;
-  }
-
-  .guardrail-row {
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    margin-bottom: 8px;
-  }
-
-  .guardrail-row .badge {
-    flex-shrink: 0;
-    width: 50px;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 8px;
-    font-weight: 600;
-    padding: 2px 6px;
-    border-radius: 3px;
-    text-align: center;
-  }
-
-  .badge-arch {
-    background: #10b98118;
-    color: #34d399;
-    border: 1px solid #10b98130;
-  }
-
-  .badge-prompt {
-    background: #f59e0b12;
-    color: #fbbf24;
-    border: 1px solid #f59e0b25;
-  }
-
-  .guardrail-row .desc {
-    font-size: 10px;
-    color: #94a3b8;
-    line-height: 1.4;
-  }
-
-  .guardrail-row .desc strong {
-    color: #e8edf5;
-    font-weight: 600;
-  }
+  .legend-item { display: flex; align-items: center; gap: 5px; font-size: 10px; color: #94a3b8; }
+  .legend-box { width: 14px; height: 14px; border-radius: 3px; border: 1.5px dashed; }
 </style>
 </head>
 <body>
@@ -310,326 +250,238 @@
 <h1>FIND EVIL! Architecture</h1>
 <p class="subtitle">Security Boundaries & Data Flow</p>
 
-<div class="diagram">
-  <!-- Security Zones -->
-  <div class="zone zone-user"><span class="zone-label">User / IDE</span></div>
-  <div class="zone zone-mcp"><span class="zone-label">MCP Server (Host)</span></div>
-  <div class="zone zone-docker"><span class="zone-label">Docker Container (SIFT)</span></div>
-  <div class="zone zone-evidence"><span class="zone-label">Evidence (Read-Only Mount)</span></div>
-  <div class="zone zone-output"><span class="zone-label">Output / Dashboard</span></div>
+<div class="arch-grid">
+  <!-- Col 1: User Zone -->
+  <div class="zone zone-user">
+    <span class="zone-label">User / IDE</span>
+    <div class="comp">
+      <div class="comp-name">
+        <span class="icon" style="background: linear-gradient(135deg, #3b82f6, #6366f1);">C</span>
+        Claude Code / Cursor
+      </div>
+      <div class="comp-detail">
+        <em>Reasoning engine</em> (Claude Sonnet 4.6)<br>
+        Autonomous investigation orchestration<br>
+        Self-correction loop on tool failures<br>
+        MITRE ATT&CK mapping & correlation
+      </div>
+    </div>
+  </div>
 
-  <!-- Guardrails Panel -->
-  <div class="guardrails-panel">
-    <h3>Guardrails Implementation</h3>
-    <div class="guardrail-row">
-      <span class="badge badge-arch">ARCH</span>
-      <span class="desc"><strong>Command allowlist</strong> — only pre-approved binaries can execute</span>
+  <!-- Arrow 1→2 -->
+  <div class="arrow-col" style="grid-column:2; grid-row:1;">
+    <svg viewBox="0 0 36 24"><polygon points="28,12 20,6 20,18" fill="#3b82f6" opacity="0.6"/><line x1="4" y1="12" x2="20" y2="12" stroke="#3b82f6" stroke-width="2" opacity="0.4"/></svg>
+  </div>
+
+  <!-- Col 2: MCP Zone -->
+  <div class="zone zone-mcp">
+    <span class="zone-label">MCP Server (Host)</span>
+    <div class="comp">
+      <div class="comp-name">
+        <span class="icon" style="background: linear-gradient(135deg, #10b981, #059669);">M</span>
+        MCP Server (FastMCP)
+      </div>
+      <div class="comp-detail">
+        <em>mcp_server/server.py</em> — 20+ tools<br>
+        Type-safe schemas, structured parsing<br>
+        Input validation & sanitization
+      </div>
     </div>
-    <div class="guardrail-row">
-      <span class="badge badge-arch">ARCH</span>
-      <span class="desc"><strong>No shell=True</strong> — prevents command injection via subprocess</span>
+    <div class="comp">
+      <div class="comp-name">
+        <span class="icon" style="background: linear-gradient(135deg, #10b981, #059669);">G</span>
+        Guardrails Engine
+      </div>
+      <div class="comp-detail">
+        <em>mcp_server/guardrails.py</em>
+        <div style="display:flex;flex-wrap:wrap;gap:2px;margin-top:4px;">
+          <span class="guardrail guardrail-arch">CMD ALLOWLIST</span>
+          <span class="guardrail guardrail-arch">NO SHELL</span>
+          <span class="guardrail guardrail-arch">PATH ENFORCE</span>
+          <span class="guardrail guardrail-arch">READ-ONLY</span>
+          <span class="guardrail guardrail-arch">AUDIT LOG</span>
+        </div>
+      </div>
     </div>
-    <div class="guardrail-row">
-      <span class="badge badge-arch">ARCH</span>
-      <span class="desc"><strong>Read-only evidence</strong> — Docker bind mount with :ro flag</span>
+    <div class="comp">
+      <div class="comp-name">
+        <span class="icon" style="background: linear-gradient(135deg, #06b6d4, #0891b2);">D</span>
+        Docker Exec Router
+      </div>
+      <div class="comp-detail">
+        <em>agents/tools.py</em><br>
+        Auto-detect container by image name<br>
+        Route validated cmds &rarr; container
+      </div>
     </div>
-    <div class="guardrail-row">
-      <span class="badge badge-arch">ARCH</span>
-      <span class="desc"><strong>Path validation</strong> — arguments checked against /evidence/ prefix</span>
+  </div>
+
+  <!-- Arrow 2→3 -->
+  <div class="arrow-col" style="grid-column:4; grid-row:1;">
+    <svg viewBox="0 0 36 24"><polygon points="28,12 20,6 20,18" fill="#f59e0b" opacity="0.6"/><line x1="4" y1="12" x2="20" y2="12" stroke="#f59e0b" stroke-width="2" opacity="0.4"/></svg>
+  </div>
+
+  <!-- Col 3: Docker Zone -->
+  <div class="zone zone-docker">
+    <span class="zone-label">Docker Container (SIFT)</span>
+    <div class="comp">
+      <div class="comp-name">
+        <span class="icon" style="background: linear-gradient(135deg, #f59e0b, #d97706);">V</span>
+        Volatility 3
+      </div>
+      <div class="comp-detail">
+        Memory forensics — pslist, pstree,<br>
+        netscan, malfind, cmdline, cmdscan
+      </div>
     </div>
-    <div class="guardrail-row">
-      <span class="badge badge-arch">ARCH</span>
-      <span class="desc"><strong>Audit logging</strong> — every tool call logged with timestamp, args, return code</span>
+    <div class="tool-grid">
+      <div class="tool-card">
+        <div class="name"><span class="icon">T</span> Sleuth Kit</div>
+        <div class="info">Disk: fls, icat, mmls</div>
+      </div>
+      <div class="tool-card">
+        <div class="name"><span class="icon">Y</span> YARA</div>
+        <div class="info">9 custom rules</div>
+      </div>
+      <div class="tool-card">
+        <div class="name"><span class="icon">S</span> Strings</div>
+        <div class="info">Evidence search</div>
+      </div>
+      <div class="tool-card">
+        <div class="name"><span class="icon">Z</span> Zeek</div>
+        <div class="info">PCAP analysis</div>
+      </div>
     </div>
-    <div class="guardrail-row">
+    <div class="comp" style="margin-top:10px;">
+      <div class="comp-name">
+        <span class="icon" style="background: linear-gradient(135deg, #f59e0b, #d97706);">H</span>
+        Hash / Timeline
+      </div>
+      <div class="comp-detail">sha256, md5 | mactime, log2timeline</div>
+    </div>
+  </div>
+
+  <!-- Row gap -->
+
+  <!-- Arrow down from User → Output -->
+  <div style="grid-column:1; grid-row:2; display:flex; align-items:center; justify-content:center;">
+    <svg width="24" height="20" viewBox="0 0 24 20"><polygon points="12,18 6,10 18,10" fill="#8b5cf6" opacity="0.5"/><line x1="12" y1="0" x2="12" y2="10" stroke="#8b5cf6" stroke-width="2" opacity="0.3"/></svg>
+  </div>
+
+  <!-- Arrow down from Docker → Evidence -->
+  <div style="grid-column:5; grid-row:2; display:flex; align-items:center; justify-content:center;">
+    <svg width="24" height="20" viewBox="0 0 24 20"><polygon points="12,18 6,10 18,10" fill="#ef4444" opacity="0.5"/><line x1="12" y1="0" x2="12" y2="10" stroke="#ef4444" stroke-width="2" opacity="0.3" stroke-dasharray="3,2"/></svg>
+  </div>
+
+  <!-- Col 1 Row 2: Output Zone -->
+  <div class="zone zone-output">
+    <span class="zone-label">Output / Dashboard</span>
+    <div class="comp">
+      <div class="comp-name">
+        <span class="icon" style="background: linear-gradient(135deg, #8b5cf6, #7c3aed);">R</span>
+        React Dashboard
+      </div>
+      <div class="comp-detail">
+        <em>dashboard/</em> — Vite + React 19 + shadcn/ui<br>
+        Live investigation feed (WebSocket)<br>
+        Report: 9 tabs (findings, IOCs, MITRE,<br>
+        network map, process tree, YARA, audit)
+      </div>
+    </div>
+    <div class="out-grid">
+      <div class="out-card">
+        <div class="name"><span class="icon">A</span> Audit Log</div>
+        <div class="info">JSON structured<br>tool + timestamp + args</div>
+      </div>
+      <div class="out-card">
+        <div class="name"><span class="icon">F</span> Findings</div>
+        <div class="info">CONFIRMED / INFERRED<br>/ UNCERTAIN</div>
+      </div>
+    </div>
+    <div class="comp" style="margin-top:10px;">
+      <div class="comp-name">
+        <span class="icon" style="background: linear-gradient(135deg, #8b5cf6, #7c3aed);">P</span>
+        Investigation Report
+      </div>
+      <div class="comp-detail">
+        <em>docs/investigation_report.md</em><br>
+        MITRE ATT&CK (14 techniques) + IOCs + YARA
+      </div>
+    </div>
+  </div>
+
+  <!-- Col 3 Row 2: Evidence Zone -->
+  <div class="zone zone-evidence">
+    <span class="zone-label">Evidence (Read-Only Mount)</span>
+    <div class="comp" style="border-color: #ef444430;">
+      <div class="comp-name">
+        <span class="icon" style="background: linear-gradient(135deg, #ef4444, #dc2626);">E</span>
+        Evidence Files
+      </div>
+      <div class="comp-detail">
+        <em>/evidence/</em> (Docker :ro mount)<br>
+        Memory dumps (.img, .raw, .vmem)<br>
+        Disk images (.E01, .dd, .iso)<br>
+        Network captures (.pcap, .pcapng)<br>
+        Log files (.evtx, .log)
+      </div>
+    </div>
+    <div class="ro-callout">
+      <div class="name"><span class="icon">!</span> Zero Spoliation</div>
+      <div class="info">
+        Evidence mounted <em>read-only</em><br>
+        Hash verified before &amp; after analysis<br>
+        No write operations permitted
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Guardrails Detail Panel -->
+<div class="guardrails-section">
+  <h3>Guardrails Implementation — Architectural vs Prompt-Based</h3>
+  <div class="gr-list">
+    <div class="gr-item">
+      <span class="badge badge-arch">ARCH</span>
+      <span class="desc"><strong>Command allowlist</strong> — only pre-approved binaries execute</span>
+    </div>
+    <div class="gr-item">
+      <span class="badge badge-arch">ARCH</span>
+      <span class="desc"><strong>No shell=True</strong> — prevents command injection</span>
+    </div>
+    <div class="gr-item">
+      <span class="badge badge-arch">ARCH</span>
+      <span class="desc"><strong>Read-only evidence</strong> — Docker :ro bind mount</span>
+    </div>
+    <div class="gr-item">
+      <span class="badge badge-arch">ARCH</span>
+      <span class="desc"><strong>Path validation</strong> — args checked against /evidence/</span>
+    </div>
+    <div class="gr-item">
+      <span class="badge badge-arch">ARCH</span>
+      <span class="desc"><strong>Audit logging</strong> — every call logged with timestamp</span>
+    </div>
+    <div class="gr-item">
       <span class="badge badge-prompt">PROMPT</span>
-      <span class="desc"><strong>Confirmed vs Inferred</strong> — findings must declare confidence level</span>
+      <span class="desc"><strong>Confirmed vs Inferred</strong> — confidence levels required</span>
     </div>
-    <div class="guardrail-row">
+    <div class="gr-item">
       <span class="badge badge-prompt">PROMPT</span>
-      <span class="desc"><strong>Self-correction</strong> — retry with different tool/args on failure</span>
+      <span class="desc"><strong>Self-correction</strong> — retry with different tool on failure</span>
     </div>
   </div>
-
-  <!-- Components -->
-  <!-- User Zone -->
-  <div class="comp" style="left: 24px; top: 30px; width: 295px;">
-    <div class="comp-name">
-      <span class="icon" style="background: linear-gradient(135deg, #3b82f6, #6366f1);">C</span>
-      Claude Code / Cursor IDE
-    </div>
-    <div class="comp-detail">
-      <em>Reasoning engine</em> (Claude Sonnet 4.6)<br>
-      Autonomous investigation orchestration<br>
-      Self-correction loop on tool failures<br>
-      MITRE ATT&CK mapping & correlation
-    </div>
-  </div>
-
-  <!-- MCP Zone -->
-  <div class="comp" style="left: 404px; top: 30px; width: 295px;">
-    <div class="comp-name">
-      <span class="icon" style="background: linear-gradient(135deg, #10b981, #059669);">M</span>
-      MCP Server (FastMCP)
-    </div>
-    <div class="comp-detail">
-      <em>mcp_server/server.py</em> — 20+ tools<br>
-      Type-safe tool schemas (OpenAI-compatible)<br>
-      Structured output parsing per plugin<br>
-      Input validation & sanitization
-    </div>
-  </div>
-
-  <div class="comp" style="left: 404px; top: 175px; width: 295px;">
-    <div class="comp-name">
-      <span class="icon" style="background: linear-gradient(135deg, #10b981, #059669);">G</span>
-      Guardrails Engine
-    </div>
-    <div class="comp-detail">
-      <em>mcp_server/guardrails.py</em><br>
-      <span style="display:flex;flex-wrap:wrap;gap:2px;margin-top:4px;">
-        <span class="guardrail guardrail-arch">CMD ALLOWLIST</span>
-        <span class="guardrail guardrail-arch">NO SHELL</span>
-        <span class="guardrail guardrail-arch">PATH ENFORCE</span>
-        <span class="guardrail guardrail-arch">READ-ONLY</span>
-        <span class="guardrail guardrail-arch">AUDIT LOG</span>
-      </span>
-    </div>
-  </div>
-
-  <div class="comp" style="left: 404px; top: 330px; width: 295px;">
-    <div class="comp-name">
-      <span class="icon" style="background: linear-gradient(135deg, #06b6d4, #0891b2);">D</span>
-      Docker Exec Router
-    </div>
-    <div class="comp-detail">
-      <em>agents/tools.py</em><br>
-      Auto-detect container by image name<br>
-      Route validated commands → container<br>
-      Capture stdout/stderr + return codes
-    </div>
-  </div>
-
-  <!-- Docker Zone -->
-  <div class="comp" style="left: 784px; top: 30px; width: 295px;">
-    <div class="comp-name">
-      <span class="icon" style="background: linear-gradient(135deg, #f59e0b, #d97706);">V</span>
-      Volatility 3
-    </div>
-    <div class="comp-detail">
-      Memory forensics — pslist, pstree,<br>
-      netscan, malfind, cmdline, cmdscan,<br>
-      dlllist, filescan, handles, envars
-    </div>
-  </div>
-
-  <div class="comp" style="left: 784px; top: 145px; width: 140px;">
-    <div class="comp-name">
-      <span class="icon" style="background: linear-gradient(135deg, #f59e0b, #d97706);">T</span>
-      Sleuth Kit
-    </div>
-    <div class="comp-detail">
-      Disk forensics<br>
-      fls, icat, mmls, fsstat
-    </div>
-  </div>
-
-  <div class="comp" style="left: 940px; top: 145px; width: 140px;">
-    <div class="comp-name">
-      <span class="icon" style="background: linear-gradient(135deg, #f59e0b, #d97706);">Y</span>
-      YARA
-    </div>
-    <div class="comp-detail">
-      Pattern matching<br>
-      9 custom rules
-    </div>
-  </div>
-
-  <div class="comp" style="left: 784px; top: 250px; width: 140px;">
-    <div class="comp-name">
-      <span class="icon" style="background: linear-gradient(135deg, #f59e0b, #d97706);">S</span>
-      Strings
-    </div>
-    <div class="comp-detail">
-      Evidence string<br>
-      search + grep
-    </div>
-  </div>
-
-  <div class="comp" style="left: 940px; top: 250px; width: 140px;">
-    <div class="comp-name">
-      <span class="icon" style="background: linear-gradient(135deg, #f59e0b, #d97706);">Z</span>
-      Zeek / tshark
-    </div>
-    <div class="comp-detail">
-      Network forensics<br>
-      PCAP analysis
-    </div>
-  </div>
-
-  <div class="comp" style="left: 784px; top: 355px; width: 295px;">
-    <div class="comp-name">
-      <span class="icon" style="background: linear-gradient(135deg, #f59e0b, #d97706);">H</span>
-      Hash / File Type / Timeline
-    </div>
-    <div class="comp-detail">
-      sha256, md5 | file magic | mactime, log2timeline
-    </div>
-  </div>
-
-  <!-- Evidence Zone -->
-  <div class="comp" style="left: 784px; top: 510px; width: 295px; border-color: #ef444430;">
-    <div class="comp-name">
-      <span class="icon" style="background: linear-gradient(135deg, #ef4444, #dc2626);">E</span>
-      Evidence Files
-    </div>
-    <div class="comp-detail">
-      <em>/evidence/</em> (Docker :ro mount)<br>
-      Memory dumps (.img, .raw, .vmem)<br>
-      Disk images (.E01, .dd, .iso)<br>
-      Network captures (.pcap, .pcapng)<br>
-      Log files (.evtx, .log)
-    </div>
-  </div>
-
-  <div class="comp" style="left: 784px; top: 640px; width: 295px; border-color: #ef444430;">
-    <div class="comp-name" style="color: #f87171;">
-      <span class="icon" style="background: linear-gradient(135deg, #ef4444, #dc2626);">!</span>
-      Zero Spoliation Guarantee
-    </div>
-    <div class="comp-detail">
-      Evidence mounted <em>read-only</em><br>
-      Hash verified before & after analysis<br>
-      No write operations permitted
-    </div>
-  </div>
-
-  <!-- Output Zone -->
-  <div class="comp" style="left: 24px; top: 270px; width: 295px;">
-    <div class="comp-name">
-      <span class="icon" style="background: linear-gradient(135deg, #8b5cf6, #7c3aed);">R</span>
-      React Dashboard
-    </div>
-    <div class="comp-detail">
-      <em>dashboard/</em> — Vite + React 19 + shadcn/ui<br>
-      Live investigation feed (WebSocket)<br>
-      Report: 9 tabs (findings, IOCs, MITRE,<br>
-      network map, process tree, YARA, audit)
-    </div>
-  </div>
-
-  <div class="comp" style="left: 24px; top: 420px; width: 140px;">
-    <div class="comp-name">
-      <span class="icon" style="background: linear-gradient(135deg, #8b5cf6, #7c3aed);">A</span>
-      Audit Log
-    </div>
-    <div class="comp-detail">
-      JSON structured<br>
-      Tool + timestamp<br>
-      + args + result
-    </div>
-  </div>
-
-  <div class="comp" style="left: 180px; top: 420px; width: 140px;">
-    <div class="comp-name">
-      <span class="icon" style="background: linear-gradient(135deg, #8b5cf6, #7c3aed);">F</span>
-      Findings
-    </div>
-    <div class="comp-detail">
-      CONFIRMED /<br>
-      INFERRED /<br>
-      UNCERTAIN
-    </div>
-  </div>
-
-  <div class="comp" style="left: 24px; top: 540px; width: 295px;">
-    <div class="comp-name">
-      <span class="icon" style="background: linear-gradient(135deg, #8b5cf6, #7c3aed);">P</span>
-      Investigation Report
-    </div>
-    <div class="comp-detail">
-      <em>docs/investigation_report.md</em><br>
-      MITRE ATT&CK mapping (14 techniques)<br>
-      IOC table + attack chain + YARA results
-    </div>
-  </div>
-
-  <!-- Connection Lines SVG -->
-  <svg class="connections" viewBox="0 0 1100 720">
-    <defs>
-      <marker id="arrow-blue" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-        <polygon points="0 0, 8 3, 0 6" fill="#3b82f6" opacity="0.7"/>
-      </marker>
-      <marker id="arrow-green" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-        <polygon points="0 0, 8 3, 0 6" fill="#10b981" opacity="0.7"/>
-      </marker>
-      <marker id="arrow-amber" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-        <polygon points="0 0, 8 3, 0 6" fill="#f59e0b" opacity="0.7"/>
-      </marker>
-      <marker id="arrow-red" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-        <polygon points="0 0, 8 3, 0 6" fill="#ef4444" opacity="0.7"/>
-      </marker>
-      <marker id="arrow-purple" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-        <polygon points="0 0, 8 3, 0 6" fill="#8b5cf6" opacity="0.7"/>
-      </marker>
-    </defs>
-
-    <!-- Claude Code → MCP Server -->
-    <line x1="320" y1="70" x2="400" y2="70" stroke="#3b82f6" opacity="0.5" class="conn-line" marker-end="url(#arrow-blue)"/>
-    <text x="348" y="62" font-size="8" fill="#3b82f680" font-family="JetBrains Mono" text-anchor="middle">MCP</text>
-
-    <!-- MCP Server → Guardrails (internal) -->
-    <line x1="552" y1="120" x2="552" y2="172" stroke="#10b981" opacity="0.3" class="conn-line" marker-end="url(#arrow-green)" stroke-dasharray="4,3"/>
-
-    <!-- Guardrails → Docker Router -->
-    <line x1="552" y1="275" x2="552" y2="327" stroke="#10b981" opacity="0.3" class="conn-line" marker-end="url(#arrow-green)" stroke-dasharray="4,3"/>
-
-    <!-- Docker Router → Container tools -->
-    <line x1="700" y1="370" x2="780" y2="70" stroke="#f59e0b" opacity="0.3" class="conn-line" marker-end="url(#arrow-amber)"/>
-    <line x1="700" y1="370" x2="780" y2="180" stroke="#f59e0b" opacity="0.3" class="conn-line" marker-end="url(#arrow-amber)"/>
-    <line x1="700" y1="370" x2="780" y2="290" stroke="#f59e0b" opacity="0.3" class="conn-line" marker-end="url(#arrow-amber)"/>
-
-    <!-- Tools → Evidence (read-only) -->
-    <line x1="930" y1="410" x2="930" y2="507" stroke="#ef4444" opacity="0.3" class="conn-line" marker-end="url(#arrow-red)" stroke-dasharray="4,3"/>
-    <text x="945" y="465" font-size="8" fill="#ef444460" font-family="JetBrains Mono">:ro</text>
-
-    <!-- Claude Code → Output -->
-    <line x1="170" y1="130" x2="170" y2="267" stroke="#8b5cf6" opacity="0.3" class="conn-line" marker-end="url(#arrow-purple)"/>
-    <text x="182" y="200" font-size="8" fill="#8b5cf660" font-family="JetBrains Mono">results</text>
-  </svg>
 </div>
 
 <!-- Legend -->
 <div class="legend">
   <span class="legend-title">Legend</span>
-  <div class="legend-item">
-    <div class="legend-box" style="border-color: #3b82f640; background: #3b82f610;"></div>
-    User / IDE
-  </div>
-  <div class="legend-item">
-    <div class="legend-box" style="border-color: #10b98140; background: #10b98110;"></div>
-    MCP Server
-  </div>
-  <div class="legend-item">
-    <div class="legend-box" style="border-color: #f59e0b40; background: #f59e0b10;"></div>
-    Docker / SIFT
-  </div>
-  <div class="legend-item">
-    <div class="legend-box" style="border-color: #ef444440; background: #ef444410;"></div>
-    Evidence (RO)
-  </div>
-  <div class="legend-item">
-    <div class="legend-box" style="border-color: #8b5cf640; background: #8b5cf610;"></div>
-    Output
-  </div>
-  <div class="legend-item">
-    <span class="guardrail guardrail-arch" style="margin:0;">ARCH</span>
-    Architectural
-  </div>
-  <div class="legend-item">
-    <span class="guardrail guardrail-prompt" style="margin:0;">PROMPT</span>
-    Prompt-based
-  </div>
+  <div class="legend-item"><div class="legend-box" style="border-color:#3b82f640;background:#3b82f610;"></div> User</div>
+  <div class="legend-item"><div class="legend-box" style="border-color:#10b98140;background:#10b98110;"></div> MCP</div>
+  <div class="legend-item"><div class="legend-box" style="border-color:#f59e0b40;background:#f59e0b10;"></div> Docker</div>
+  <div class="legend-item"><div class="legend-box" style="border-color:#ef444440;background:#ef444410;"></div> Evidence</div>
+  <div class="legend-item"><div class="legend-box" style="border-color:#8b5cf640;background:#8b5cf610;"></div> Output</div>
+  <div class="legend-item"><span class="guardrail guardrail-arch" style="margin:0;">ARCH</span> Architectural</div>
+  <div class="legend-item"><span class="guardrail guardrail-prompt" style="margin:0;">PROMPT</span> Prompt-based</div>
 </div>
 
 </body>
