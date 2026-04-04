@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Activity, Wrench, Search, ShieldCheck, XCircle, Wifi } from 'lucide-react'
+import { Wrench, Search, ShieldCheck, XCircle, Wifi } from 'lucide-react'
 
 interface ToolCallEvent {
   type: 'tool_call'
@@ -175,44 +175,41 @@ export function LiveDashboard() {
       </div>
 
       {/* Activity Feed */}
-      <Card className="flex flex-col overflow-hidden min-h-0">
-          <CardHeader className="flex-row items-center justify-between space-y-0 py-3 px-4">
+      <Card className="flex flex-col min-h-0">
+          <CardHeader className="flex-row items-center justify-between space-y-0 py-3 px-4 shrink-0">
             <CardTitle className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
               Investigation Activity
             </CardTitle>
             <Badge variant="secondary" className="text-xs">{toolCalls} events</Badge>
           </CardHeader>
-          <ScrollArea className="flex-1" ref={feedRef}>
-            <div className="px-4 pb-4 space-y-1">
-              {events.length === 0 && (
-                <div className="flex h-48 flex-col items-center justify-center gap-2 text-muted-foreground">
-                  <Activity className="h-8 w-8 opacity-30" />
-                  <p className="text-sm">Waiting for investigation...</p>
-                  <p className="text-xs opacity-50">Start an investigation in Claude Code</p>
-                </div>
-              )}
-              {events.map((event, i) => (
-                <FeedItem key={i} event={event} />
-              ))}
-            </div>
-          </ScrollArea>
+          <div className="flex-1 overflow-hidden">
+            <ScrollArea className="h-full">
+              <div className="px-4 pb-4 space-y-1">
+                {events.map((event, i) => (
+                  <FeedItem key={i} event={event} />
+                ))}
+              </div>
+            </ScrollArea>
+          </div>
         </Card>
 
       {/* Findings */}
-      <Card className="flex flex-col overflow-hidden min-h-0">
-        <CardHeader className="flex-row items-center justify-between space-y-0 py-3 px-4">
+      <Card className="flex flex-col min-h-0">
+        <CardHeader className="flex-row items-center justify-between space-y-0 py-3 px-4 shrink-0">
           <CardTitle className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
             Findings
           </CardTitle>
           <Badge variant="secondary" className="text-xs">{findings}</Badge>
         </CardHeader>
-        <ScrollArea className="flex-1">
+        <div className="flex-1 overflow-hidden">
+        <ScrollArea className="h-full">
           <div className="px-4 pb-4 space-y-2">
             {events.filter(e => e.type === 'finding').reverse().map((event, i) => (
               <FindingCard key={i} event={event as FindingEvent} />
             ))}
           </div>
         </ScrollArea>
+        </div>
       </Card>
 
       {/* Bottom: MITRE + Chain */}
