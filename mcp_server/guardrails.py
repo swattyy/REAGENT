@@ -25,10 +25,13 @@ from pathlib import Path, PurePosixPath
 # ---------------------------------------------------------------------------
 # COMMAND ALLOWLIST — only these binaries can be executed
 # ---------------------------------------------------------------------------
+# Resolve vol path — pip installs to ~/.local/bin which may not be on WSL PATH
+_VOL_PATH = os.environ.get("VOL_PATH", "/home/swatyy/.local/bin/vol")
+
 ALLOWED_COMMANDS: dict[str, str] = {
     # Volatility 3
-    "vol": "vol",
-    "vol.py": "vol.py",
+    "vol": _VOL_PATH,
+    "vol.py": _VOL_PATH,
     # The Sleuth Kit
     "fls": "fls",
     "icat": "icat",
@@ -328,7 +331,14 @@ async def safe_exec(
 
     # Step 4: Build command list (NO shell=True, EVER)
     if wsl_exec:
-        cmd_list = ["wsl", "-d", "Ubuntu-22.04", "--", binary] + safe_args
+        # Use env -i to get a clean environment inside WSL, avoiding
+        # Windows PATH pollution (spaces/parens in paths break bash).
+        # Set a minimal PATH that includes where SIFT tools live.
+        clean_path = "/home/swatyy/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+        cmd_list = [
+            "wsl", "-d", "Ubuntu-22.04", "--",
+            "env", f"PATH={clean_path}", binary,
+        ] + safe_args
     else:
         cmd_list = [binary] + safe_args
 
