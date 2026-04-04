@@ -36,6 +36,8 @@ RUN pip3 install --no-cache-dir \
 # Project files
 WORKDIR /app
 COPY mcp_server/ ./mcp_server/
+COPY agents/ ./agents/
+COPY core/ ./core/
 COPY requirements.txt ./
 
 # Evidence mount point (read-only at runtime)
