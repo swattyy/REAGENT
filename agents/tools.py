@@ -262,6 +262,14 @@ def record_finding(title: str, description: str, confidence: str,
     }
     _FINDINGS_STORE.append(finding)
 
+    # Also write to live dashboard file
+    try:
+        live_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "live", "live_findings.json")
+        with open(live_path, "w") as f:
+            json.dump(_FINDINGS_STORE, f, indent=2)
+    except Exception:
+        pass
+
     return f"Finding recorded: [{confidence}] {title}"
 
 
