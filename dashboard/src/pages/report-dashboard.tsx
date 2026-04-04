@@ -71,6 +71,7 @@ export function ReportDashboard() {
             <TabsTrigger value="findings">Findings</TabsTrigger>
             <TabsTrigger value="iocs">IOCs</TabsTrigger>
             <TabsTrigger value="mitre">MITRE</TabsTrigger>
+            <TabsTrigger value="network">Network</TabsTrigger>
             <TabsTrigger value="proctree">Processes</TabsTrigger>
             <TabsTrigger value="yara">YARA</TabsTrigger>
             <TabsTrigger value="audit">Audit Log</TabsTrigger>
@@ -181,6 +182,24 @@ export function ReportDashboard() {
                 </Card>
               ))}
             </div>
+          </TabsContent>
+
+          {/* Network Map */}
+          <TabsContent value="network" className="mt-4">
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">Network Map — Lateral Movement Topology</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {caseId === 'srl-2018' ? <SRL2018NetworkMap /> : <NromanoffNetworkMap />}
+                <div className="flex gap-6 mt-4 text-xs text-muted-foreground">
+                  <span className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-red-500" /> Compromised</span>
+                  <span className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-amber-500" /> C2 / Malware</span>
+                  <span className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-emerald-500" /> IR Team</span>
+                  <span className="flex items-center gap-2"><span className="h-2 w-2 rounded-full border border-border" /> Target</span>
+                </div>
+              </CardContent>
+            </Card>
           </TabsContent>
 
           {/* Process Tree */}
@@ -294,6 +313,78 @@ function SRL2018ProcTree() {
       <ProcNode name="rundll32.exe" pid="25+ instances" depth={6} evil note="Post-exploitation modules (2018-08-30 — 2018-09-06)" />
       <div className="h-4" />
       <ProcNode name="subject_srv.exe" pid="PID 6160" depth={1} ir note="F-Response (IR tool, legitimate)" />
+    </div>
+  )
+}
+
+function NetworkNode({ x, y, name, ip, cls, textCls }: { x: number; y: number; name: string; ip: string; cls: string; textCls: string }) {
+  return (
+    <div className="absolute text-center" style={{ left: x - 50, top: y - 18 }}>
+      <div className={`mx-auto mb-1 h-3 w-3 rounded-full border-2 ${cls}`} />
+      <div className={`text-[11px] font-semibold whitespace-nowrap ${textCls}`}>{name}</div>
+      <div className="text-[9px] text-muted-foreground font-mono whitespace-nowrap">{ip}</div>
+    </div>
+  )
+}
+
+function SRL2018NetworkMap() {
+  const lines = [
+    { x2: 150, y2: 60, cls: 'stroke-red-500/40' },
+    { x2: 80, y2: 160, cls: 'stroke-amber-500/40' },
+    { x2: 700, y2: 60, cls: 'stroke-amber-500/30' },
+    { x2: 750, y2: 160, cls: 'stroke-amber-500/30' },
+    { x2: 700, y2: 280, cls: 'stroke-amber-500/30' },
+    { x2: 600, y2: 380, cls: 'stroke-amber-500/30' },
+    { x2: 300, y2: 400, cls: 'stroke-amber-500/30' },
+    { x2: 200, y2: 350, cls: 'stroke-amber-500/30' },
+    { x2: 750, y2: 380, cls: 'stroke-amber-500/30' },
+    { x2: 420, y2: 60, cls: 'stroke-emerald-500/30' },
+  ]
+  const nodes = [
+    { x: 420, y: 220, name: 'base-file', ip: '172.16.4.5', cls: 'border-red-500 bg-red-500/10 shadow-red-500/20 shadow-lg', textCls: 'text-red-400' },
+    { x: 150, y: 60, name: 'C2 SERVER', ip: '172.16.4.10:8080', cls: 'border-amber-500 bg-amber-500/10', textCls: 'text-amber-400' },
+    { x: 80, y: 160, name: 'squirreldirectory.com', ip: 'External C2', cls: 'border-amber-500 bg-amber-500/10', textCls: 'text-amber-400' },
+    { x: 700, y: 60, name: 'BASE-DC', ip: 'Domain Controller', cls: 'border-border bg-card', textCls: 'text-foreground' },
+    { x: 750, y: 160, name: 'BASE-mail', ip: 'Mail Server', cls: 'border-border bg-card', textCls: 'text-foreground' },
+    { x: 700, y: 280, name: 'BASE-RD-05', ip: 'RD Server', cls: 'border-border bg-card', textCls: 'text-foreground' },
+    { x: 600, y: 380, name: 'base-wkstn-01', ip: 'Workstation', cls: 'border-border bg-card', textCls: 'text-foreground' },
+    { x: 750, y: 380, name: 'dmz-ftp', ip: 'DMZ FTP', cls: 'border-border bg-card', textCls: 'text-foreground' },
+    { x: 300, y: 400, name: '172.16.4.6', ip: 'Unknown Host', cls: 'border-border bg-card', textCls: 'text-muted-foreground' },
+    { x: 200, y: 350, name: '172.16.7.15', ip: 'Unknown Host', cls: 'border-border bg-card', textCls: 'text-muted-foreground' },
+    { x: 420, y: 60, name: 'BASE-HUNT', ip: '172.16.5.25 (IR)', cls: 'border-emerald-500 bg-emerald-500/10', textCls: 'text-emerald-400' },
+  ]
+  return (
+    <div className="relative h-[500px] rounded-lg border border-border bg-card/50 overflow-hidden">
+      <svg className="absolute inset-0 w-full h-full">
+        {lines.map((l, i) => <line key={i} x1={420} y1={220} x2={l.x2} y2={l.y2} className={l.cls} strokeWidth={1.5} strokeDasharray={l.cls.includes('emerald') ? '4 3' : 'none'} />)}
+      </svg>
+      {nodes.map(n => <NetworkNode key={n.name} {...n} />)}
+    </div>
+  )
+}
+
+function NromanoffNetworkMap() {
+  const lines = [
+    { x2: 420, y2: 60, cls: 'stroke-red-500/40' },    // to C2
+    { x2: 650, y2: 200, cls: 'stroke-amber-500/30' },  // to .4
+    { x2: 650, y2: 320, cls: 'stroke-amber-500/30' },  // to .9
+    { x2: 200, y2: 350, cls: 'stroke-amber-500/20' },  // to .255
+    { x2: 200, y2: 60, cls: 'stroke-emerald-500/30' }, // IR
+  ]
+  const nodes = [
+    { x: 350, y: 200, name: 'nromanoff', ip: '10.3.58.5 (Win7)', cls: 'border-red-500 bg-red-500/10 shadow-red-500/20 shadow-lg', textCls: 'text-red-400' },
+    { x: 420, y: 60, name: 'C2 SERVER', ip: '199.73.28.114:443', cls: 'border-amber-500 bg-amber-500/10', textCls: 'text-amber-400' },
+    { x: 650, y: 200, name: '10.3.58.4', ip: 'SMB/PsExec target', cls: 'border-border bg-card', textCls: 'text-foreground' },
+    { x: 650, y: 320, name: '10.3.58.9', ip: 'SMB/RPC target', cls: 'border-border bg-card', textCls: 'text-foreground' },
+    { x: 200, y: 350, name: '10.3.58.255', ip: 'Broadcast (HTTP)', cls: 'border-border bg-card', textCls: 'text-muted-foreground' },
+    { x: 200, y: 60, name: 'IR Workstation', ip: '10.3.16.5 (F-Response)', cls: 'border-emerald-500 bg-emerald-500/10', textCls: 'text-emerald-400' },
+  ]
+  return (
+    <div className="relative h-[420px] rounded-lg border border-border bg-card/50 overflow-hidden">
+      <svg className="absolute inset-0 w-full h-full">
+        {lines.map((l, i) => <line key={i} x1={350} y1={200} x2={l.x2} y2={l.y2} className={l.cls} strokeWidth={1.5} strokeDasharray={l.cls.includes('emerald') ? '4 3' : 'none'} />)}
+      </svg>
+      {nodes.map(n => <NetworkNode key={n.name} {...n} />)}
     </div>
   )
 }
