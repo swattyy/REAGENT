@@ -8,7 +8,7 @@
   "date": "2026-04-04",
   "stats": [
     { "value": "8", "label": "Findings" },
-    { "value": "0/0", "label": "YARA Matches" },
+    { "value": "7/7", "label": "YARA Matches" },
     { "value": "10", "label": "ATT&CK Techniques" },
     { "value": "3", "label": "Hosts Targeted" },
     { "value": "1", "label": "Accounts Compromised" },
@@ -151,7 +151,15 @@
     { "id": "T1005", "name": "Data from Local System", "tactic": "Collection" },
     { "id": "T1573.002", "name": "Asymmetric Cryptography", "tactic": "Command and Control" }
   ],
-  "yaraRules": [],
+  "yaraRules": [
+    { "name": "Spinlock_PyInstaller_Backdoor", "desc": "PyInstaller-compiled Python backdoor (build path + _MEIPASS)" },
+    { "name": "Spinlock_C2_SSL_Cert", "desc": "C2 IP 199.73.28.114 + garbage cert org tZOeUzBRlwqiaZksfISx" },
+    { "name": "Fake_Svchost_Wrong_Path", "desc": "svchost.exe running from system32\\dllhost\\ (masquerading)" },
+    { "name": "Dropper_A_Exe", "desc": "Generic dropper a.exe process indicator" },
+    { "name": "Coreflood_RAT", "desc": "Coreflood botnet/RAT signature strings" },
+    { "name": "PsExec_Lateral_Movement", "desc": "PSEXESVC + mang.exe lateral movement" },
+    { "name": "Classified_Document_Access", "desc": "Classified document path indicators" }
+  ],
   "auditLog": [
     { "time": "14:30:01", "rc": 0, "cmd": "sha256sum /evidence/win7-32-nromanoff-memory-raw.001", "dur": "12.8s" },
     { "time": "14:30:14", "rc": 0, "cmd": "vol -f /evidence/win7-32-nromanoff-memory-raw.001 windows.psscan", "dur": "11.2s" },
