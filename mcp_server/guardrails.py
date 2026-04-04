@@ -32,6 +32,8 @@ ALLOWED_COMMANDS: dict[str, str] = {
     # Volatility 3
     "vol": _VOL_PATH,
     "vol.py": _VOL_PATH,
+    # Search (grep on evidence files — used by search_evidence_strings)
+    "grep": "grep",
     # The Sleuth Kit
     "fls": "fls",
     "icat": "icat",

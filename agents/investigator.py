@@ -1,16 +1,16 @@
-"""LLM-driven investigation agent using Anthropic SDK tool_runner.
+"""LLM-driven investigation agent using OpenAI-compatible API.
 
-This replaces the fixed-playbook coordinator with Claude driving
-the entire investigation autonomously. Claude decides what tools
-to run, interprets enriched results, self-corrects on failures,
-and records structured findings.
+Works with any OpenAI-compatible provider: OpenRouter, NVIDIA NIM,
+Ollama, or direct OpenAI/Anthropic APIs.
+
+Default: OpenRouter with NVIDIA Nemotron 3 Super 120B (free).
 
 Usage:
-    investigator = Investigator(api_key="sk-ant-...")
-    report = investigator.run("/evidence/memory.img", case_id="CASE-001")
-
-Or from CLI:
     python -m agents.investigator /evidence/memory.img --case CASE-001
+
+Env vars:
+    OPENROUTER_API_KEY  — API key for OpenRouter
+    OPENROUTER_BASE_URL — API base URL (default: https://openrouter.ai/api/v1)
 """
 from __future__ import annotations
 
@@ -20,31 +20,43 @@ import os
 import sys
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 
-from anthropic import Anthropic
+from openai import OpenAI
 
 from agents.prompts import INVESTIGATOR_SYSTEM_PROMPT
-from agents.tools import ALL_TOOLS
-from agents.models import (
-    Confidence,
-    Finding,
-    InvestigationReport,
+from agents.tools import (
+    TOOL_SCHEMAS,
+    TOOL_FUNCTIONS,
+    get_findings,
+    clear_findings,
 )
 from core.evidence import detect_evidence_type
+
+
+DEFAULT_MODEL = "nvidia/nemotron-3-super-120b-a12b:free"
 
 
 class Investigator:
     """LLM-driven forensic investigator.
 
-    Uses the Anthropic SDK tool_runner to let Claude autonomously
-    investigate evidence. Claude sees enriched tool output with
-    forensic domain knowledge and decides what to do next.
+    Uses the OpenAI-compatible chat completions API with tool calling
+    to let the LLM autonomously investigate evidence.
     """
 
-    def __init__(self, api_key: str | None = None, model: str = "claude-sonnet-4-20250514"):
-        self.client = Anthropic(api_key=api_key or os.environ.get("ANTHROPIC_API_KEY"))
+    def __init__(
+        self,
+        api_key: str | None = None,
+        base_url: str | None = None,
+        model: str = DEFAULT_MODEL,
+    ):
+        self.client = OpenAI(
+            api_key=api_key or os.environ.get("OPENROUTER_API_KEY"),
+            base_url=base_url or os.environ.get(
+                "OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"
+            ),
+        )
         self.model = model
-        self.findings: list[dict] = []
 
     def _build_task_message(self, evidence_path: str, case_id: str) -> str:
         """Build the initial task message for the agent."""
@@ -58,41 +70,49 @@ class Investigator:
             f"**Investigation started**: {datetime.now(timezone.utc).isoformat()}\n\n"
             f"Conduct a thorough investigation. Follow the methodology in your instructions. "
             f"Use the record_finding tool for every significant finding. "
-            f"When you're done, provide a final summary of the investigation.\n\n"
-            f"Remember:\n"
-            f"- Start with triage (identify the system)\n"
-            f"- Follow evidence chains (don't just run every tool blindly)\n"
-            f"- Cross-validate important findings with multiple tools\n"
+            f"When you're done, provide a final summary.\n\n"
+            f"Key guidance:\n"
+            f"- Start with triage (psscan for processes, netscan for connections)\n"
+            f"- Use search_evidence_strings to hunt for C2 domains, encoded commands, credentials\n"
+            f"- Decode any base64 PowerShell payloads you find\n"
+            f"- Cross-validate findings with multiple tools\n"
             f"- Record findings with proper confidence levels\n"
-            f"- Separate observation from interpretation\n"
-            f"- End with a narrative: what happened, what evidence supports it, what's uncertain"
+            f"- Build a narrative: what happened, what evidence supports it, what's uncertain"
         )
 
-    def _capture_findings(self, final_message) -> list[dict]:
-        """Extract recorded findings from the tool_runner conversation."""
-        findings = []
-        # The tool_runner returns the final message, but findings are
-        # recorded via the record_finding tool during the conversation.
-        # We capture them by inspecting tool calls.
-        for block in final_message.content:
-            if hasattr(block, "text"):
-                # The final text contains Claude's summary
-                pass
-        return findings
+    def _execute_tool_call(self, tool_call) -> str:
+        """Execute a single tool call and return the result."""
+        fn_name = tool_call.function.name
+        try:
+            args = json.loads(tool_call.function.arguments)
+        except json.JSONDecodeError:
+            return f"Error: Invalid JSON arguments: {tool_call.function.arguments[:200]}"
 
-    def run(self, evidence_path: str, case_id: str = "CASE-001",
-            max_iterations: int = 30, stream: bool = False) -> dict:
+        fn = TOOL_FUNCTIONS.get(fn_name)
+        if not fn:
+            return f"Error: Unknown tool '{fn_name}'"
+
+        try:
+            result = fn(**args)
+            # Truncate very large results to stay within context
+            if len(result) > 15000:
+                result = result[:15000] + "\n\n[OUTPUT TRUNCATED — use more specific queries]"
+            return result
+        except Exception as e:
+            return f"Error executing {fn_name}: {e}"
+
+    def run(
+        self,
+        evidence_path: str,
+        case_id: str = "CASE-001",
+        max_iterations: int = 40,
+    ) -> dict:
         """Run a full investigation.
 
-        Args:
-            evidence_path: Path to evidence file
-            case_id: Case identifier
-            max_iterations: Max tool-call iterations (safety limit)
-            stream: Whether to stream output
-
-        Returns:
-            dict with: summary (str), model, iterations, duration_ms
+        The LLM autonomously calls tools in a loop until it produces
+        a final text response (no more tool calls) or hits the iteration limit.
         """
+        clear_findings()
         task = self._build_task_message(evidence_path, case_id)
         start_time = time.monotonic()
 
@@ -103,80 +123,194 @@ class Investigator:
         print(f"{'=' * 60}")
         print()
 
-        runner = self.client.beta.messages.tool_runner(
-            model=self.model,
-            max_tokens=8192,
-            system=INVESTIGATOR_SYSTEM_PROMPT,
-            tools=ALL_TOOLS,
-            messages=[{"role": "user", "content": task}],
-            max_iterations=max_iterations,
-        )
+        messages = [
+            {"role": "system", "content": INVESTIGATOR_SYSTEM_PROMPT},
+            {"role": "user", "content": task},
+        ]
 
-        if stream:
-            final_message = None
-            iteration = 0
-            for stream_response in runner:
-                iteration += 1
-                print(f"[FIND EVIL] Iteration {iteration}...")
-                for event in stream_response:
-                    if hasattr(event, "type"):
-                        if event.type == "content_block_start":
-                            if hasattr(event.content_block, "name"):
-                                print(f"  Tool call: {event.content_block.name}")
-                        elif event.type == "content_block_delta":
-                            if hasattr(event.delta, "text"):
-                                sys.stdout.write(event.delta.text)
-                                sys.stdout.flush()
-                final_message = stream_response.get_final_message()
-            print()
+        iteration = 0
+        total_input_tokens = 0
+        total_output_tokens = 0
+        recent_errors: dict[str, int] = {}  # track repeated failures
+
+        while iteration < max_iterations:
+            iteration += 1
+            print(f"[Iteration {iteration}] Calling {self.model}...")
+
+            try:
+                response = self.client.chat.completions.create(
+                    model=self.model,
+                    messages=messages,
+                    tools=TOOL_SCHEMAS,
+                    tool_choice="auto",
+                    max_tokens=4096,
+                    temperature=0.1,
+                )
+            except Exception as e:
+                print(f"[ERROR] API call failed: {e}")
+                break
+
+            # Track token usage
+            if response.usage:
+                total_input_tokens += response.usage.prompt_tokens or 0
+                total_output_tokens += response.usage.completion_tokens or 0
+
+            message = response.choices[0].message
+
+            # Check if the LLM is done (no tool calls = final response)
+            if not message.tool_calls:
+                print(f"\n[FIND EVIL] LLM finished after {iteration} iterations")
+                final_text = message.content or ""
+                messages.append({"role": "assistant", "content": final_text})
+                break
+
+            # Process tool calls
+            # Add the assistant message with tool calls to history
+            messages.append(message.model_dump(exclude_none=True))
+
+            for tool_call in message.tool_calls:
+                fn_name = tool_call.function.name
+                try:
+                    args_preview = json.loads(tool_call.function.arguments)
+                    args_short = {k: (v[:60] + "..." if isinstance(v, str) and len(v) > 60 else v)
+                                  for k, v in args_preview.items()}
+                except Exception:
+                    args_short = tool_call.function.arguments[:100]
+
+                print(f"  -> {fn_name}({json.dumps(args_short, default=str)})")
+
+                # Check for repeated failures on same call
+                call_sig = f"{fn_name}:{json.dumps(args_short, sort_keys=True, default=str)}"
+                if call_sig in recent_errors and recent_errors[call_sig] >= 2:
+                    result = (
+                        f"Error: This exact call has failed {recent_errors[call_sig]} times. "
+                        f"Do NOT retry it. Try a different approach or tool instead."
+                    )
+                    print(f"     <- [BLOCKED — repeated failure, skipping]")
+                else:
+                    result = self._execute_tool_call(tool_call)
+                    if result.startswith("Error"):
+                        recent_errors[call_sig] = recent_errors.get(call_sig, 0) + 1
+
+                # Show result preview
+                preview = result[:150].replace("\n", " ")
+                print(f"     <- {preview}...")
+
+                messages.append({
+                    "role": "tool",
+                    "tool_call_id": tool_call.id,
+                    "content": result,
+                })
+
         else:
-            final_message = runner.until_done()
+            print(f"\n[FIND EVIL] Hit iteration limit ({max_iterations})")
+            final_text = "Investigation stopped: iteration limit reached."
 
         duration_ms = (time.monotonic() - start_time) * 1000
+        findings = get_findings()
 
-        # Extract the final text summary
-        summary = ""
-        for block in final_message.content:
-            if hasattr(block, "text"):
-                summary += block.text
+        # Extract final text
+        if not final_text:
+            # Get the last assistant message
+            for msg in reversed(messages):
+                if msg.get("role") == "assistant" and isinstance(msg.get("content"), str):
+                    final_text = msg["content"]
+                    break
 
         print()
         print(f"{'=' * 60}")
         print(f"[FIND EVIL] Investigation complete")
         print(f"[FIND EVIL] Duration: {duration_ms/1000:.1f}s")
-        print(f"[FIND EVIL] Stop reason: {final_message.stop_reason}")
+        print(f"[FIND EVIL] Iterations: {iteration}")
+        print(f"[FIND EVIL] Findings recorded: {len(findings)}")
+        print(f"[FIND EVIL] Tokens: {total_input_tokens} in / {total_output_tokens} out")
         print(f"{'=' * 60}")
         print()
-        print(summary)
+        print(final_text)
 
-        return {
-            "summary": summary,
+        result = {
+            "summary": final_text,
+            "findings": findings,
             "case_id": case_id,
             "evidence_path": evidence_path,
             "model": self.model,
+            "iterations": iteration,
             "duration_ms": round(duration_ms, 2),
-            "stop_reason": final_message.stop_reason,
-            "usage": {
-                "input_tokens": final_message.usage.input_tokens,
-                "output_tokens": final_message.usage.output_tokens,
+            "tokens": {
+                "input": total_input_tokens,
+                "output": total_output_tokens,
             },
         }
 
+        # Auto-save report
+        self._save_report(result, case_id)
+
+        return result
+
+    def _save_report(self, result: dict, case_id: str):
+        """Save investigation results to the cases directory."""
+        case_dir = Path(f"cases/{case_id}")
+        case_dir.mkdir(parents=True, exist_ok=True)
+
+        # Save findings JSON
+        findings_path = case_dir / "findings.json"
+        with open(findings_path, "w") as f:
+            json.dump(result["findings"], f, indent=2)
+        print(f"[FIND EVIL] Findings saved to {findings_path}")
+
+        # Save full result
+        result_path = case_dir / "investigation_result.json"
+        with open(result_path, "w") as f:
+            json.dump(result, f, indent=2, default=str)
+        print(f"[FIND EVIL] Full result saved to {result_path}")
+
+        # Save summary as markdown
+        report_path = case_dir / "report.md"
+        with open(report_path, "w") as f:
+            f.write(f"# Investigation Report — {case_id}\n\n")
+            f.write(f"**Evidence**: {result['evidence_path']}\n")
+            f.write(f"**Model**: {result['model']}\n")
+            f.write(f"**Duration**: {result['duration_ms']/1000:.1f}s\n")
+            f.write(f"**Iterations**: {result['iterations']}\n\n")
+            f.write("---\n\n")
+            f.write(result["summary"])
+            f.write("\n\n---\n\n## Structured Findings\n\n")
+            for i, finding in enumerate(result["findings"], 1):
+                f.write(f"### Finding {i}: {finding['title']}\n")
+                f.write(f"**Confidence**: {finding['confidence']}\n\n")
+                f.write(f"**Observation**: {finding['observation']}\n\n")
+                f.write(f"**Interpretation**: {finding['interpretation']}\n\n")
+                f.write(f"**Tools**: {finding['tools_used']}\n\n")
+                if finding.get("supporting_evidence"):
+                    f.write(f"**Supporting**: {finding['supporting_evidence']}\n\n")
+                f.write("---\n\n")
+        print(f"[FIND EVIL] Report saved to {report_path}")
+
 
 def main():
+    # Load .env file if present
+    env_path = Path(__file__).parent.parent / ".env"
+    if env_path.exists():
+        for line in env_path.read_text().splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                key, value = line.split("=", 1)
+                os.environ.setdefault(key.strip(), value.strip())
+
     parser = argparse.ArgumentParser(
-        description="FIND EVIL! LLM-driven forensic investigation agent"
+        description="FIND EVIL! — LLM-driven forensic investigation agent"
     )
     parser.add_argument("evidence", help="Path to evidence file")
     parser.add_argument("--case", default="CASE-001", help="Case ID")
-    parser.add_argument("--model", default="claude-sonnet-4-20250514",
-                        help="Claude model to use")
-    parser.add_argument("--max-iterations", type=int, default=30,
-                        help="Max tool-call iterations")
-    parser.add_argument("--stream", action="store_true",
-                        help="Stream output as it's generated")
-    parser.add_argument("--json", action="store_true",
-                        help="Output result as JSON")
+    parser.add_argument(
+        "--model", default=DEFAULT_MODEL,
+        help=f"Model to use (default: {DEFAULT_MODEL})"
+    )
+    parser.add_argument(
+        "--max-iterations", type=int, default=40,
+        help="Max tool-call iterations (default: 40)"
+    )
+    parser.add_argument("--json", action="store_true", help="Output result as JSON")
     args = parser.parse_args()
 
     investigator = Investigator(model=args.model)
@@ -184,11 +318,10 @@ def main():
         args.evidence,
         case_id=args.case,
         max_iterations=args.max_iterations,
-        stream=args.stream,
     )
 
     if args.json:
-        print(json.dumps(result, indent=2))
+        print(json.dumps(result, indent=2, default=str))
 
 
 if __name__ == "__main__":

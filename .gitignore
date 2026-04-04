@@ -30,7 +30,13 @@ test_data/*.dd
 test_data/*.E01
 test_data/*.vmem
 test_data/*.pcap
+test_data/*.img
+test_data/*.7z
 
 # Logs (generated at runtime)
 logs/*.log
 logs/*.json
+logs/*.jsonl
+
+# Cases (generated per-investigation)
+cases/
