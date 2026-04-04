@@ -84,7 +84,7 @@ const SEED_EVENTS: InvestigationEvent[] = [
 export function LiveDashboard() {
   const [events, setEvents] = useState<InvestigationEvent[]>(SEED_EVENTS)
   const [connected, setConnected] = useState(false)
-  const [startTime, setStartTime] = useState<number | null>(Date.now() - 18 * 60 * 1000)
+  const [startTime, setStartTime] = useState<number | null>(null)
   const [elapsed, setElapsed] = useState('18:42')
   const [activeMitre, setActiveMitre] = useState<Set<string>>(new Set([
     'T1047', 'T1059.001', 'T1055', 'T1140', 'T1078', 'T1087', 'T1018', 'T1033', 'T1021.006', 'T1071.001', 'T1485'
