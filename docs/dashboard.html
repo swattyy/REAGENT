@@ -1,0 +1,1189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FIND EVIL! — Investigation Dashboard</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500;600;700&family=Chakra+Petch:wght@300;400;500;600;700&family=Orbitron:wght@400;500;600;700;800;900&display=swap');
+
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+:root {
+  --bg: #06080c;
+  --surface: #0c1018;
+  --surface-2: #111824;
+  --surface-3: #182030;
+  --border: #1e2a3a;
+  --border-glow: #2a4060;
+  --text: #c8d6e5;
+  --text-bright: #e8f0f8;
+  --text-muted: #5a7090;
+  --text-dim: #2e4055;
+  --red: #ff3355;
+  --red-glow: #ff335530;
+  --green: #00ff88;
+  --green-dim: #00ff8818;
+  --green-glow: #00ff8840;
+  --amber: #ffaa22;
+  --amber-dim: #ffaa2218;
+  --amber-glow: #ffaa2240;
+  --cyan: #00ddff;
+  --cyan-dim: #00ddff10;
+  --cyan-glow: #00ddff30;
+  --blue: #3388ff;
+  --purple: #aa55ff;
+  --scanline: rgba(0, 255, 136, 0.015);
+}
+
+html { font-size: 14px; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'IBM Plex Mono', monospace;
+  min-height: 100vh;
+  overflow-x: hidden;
+  position: relative;
+}
+
+/* Scanline overlay */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background: repeating-linear-gradient(
+    0deg,
+    transparent,
+    transparent 2px,
+    var(--scanline) 2px,
+    var(--scanline) 4px
+  );
+  pointer-events: none;
+  z-index: 9999;
+}
+
+/* CRT vignette */
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background: radial-gradient(ellipse at center, transparent 50%, rgba(0,0,0,0.5) 100%);
+  pointer-events: none;
+  z-index: 9998;
+}
+
+/* ─── HEADER ─── */
+.header {
+  border-bottom: 1px solid var(--border);
+  background: linear-gradient(180deg, var(--surface-2) 0%, var(--surface) 100%);
+  padding: 1.2rem 2rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: relative;
+}
+.header::after {
+  content: '';
+  position: absolute;
+  bottom: -1px;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--green), var(--cyan), var(--green), transparent);
+  opacity: 0.4;
+}
+.logo {
+  font-family: 'Orbitron', sans-serif;
+  font-weight: 900;
+  font-size: 1.6rem;
+  letter-spacing: 4px;
+  color: var(--green);
+  text-shadow: 0 0 20px var(--green-glow), 0 0 40px var(--green-dim);
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+.logo .skull { font-size: 1.4rem; filter: drop-shadow(0 0 8px var(--green)); }
+.logo .sub {
+  font-family: 'Chakra Petch', sans-serif;
+  font-weight: 300;
+  font-size: 0.7rem;
+  letter-spacing: 6px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  margin-top: 2px;
+}
+.header-meta {
+  display: flex;
+  gap: 2rem;
+  align-items: center;
+}
+.meta-item {
+  text-align: right;
+  line-height: 1.4;
+}
+.meta-label {
+  font-size: 0.6rem;
+  text-transform: uppercase;
+  letter-spacing: 3px;
+  color: var(--text-dim);
+}
+.meta-value {
+  font-size: 0.85rem;
+  color: var(--cyan);
+  font-weight: 500;
+}
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border: 1px solid var(--red);
+  border-radius: 2px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--red);
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  background: rgba(255, 51, 85, 0.08);
+  animation: pulse-border 2s ease-in-out infinite;
+}
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--red);
+  animation: blink 1s ease-in-out infinite;
+}
+@keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+@keyframes pulse-border { 0%, 100% { border-color: var(--red); } 50% { border-color: rgba(255,51,85,0.4); } }
+
+/* ─── NAV ─── */
+.nav {
+  display: flex;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  overflow-x: auto;
+}
+.nav-btn {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  padding: 0.9rem 1.5rem;
+  cursor: pointer;
+  position: relative;
+  transition: all 0.2s;
+  white-space: nowrap;
+}
+.nav-btn:hover { color: var(--text); background: var(--surface-2); }
+.nav-btn.active {
+  color: var(--green);
+  background: var(--surface-2);
+}
+.nav-btn.active::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--green);
+  box-shadow: 0 0 10px var(--green-glow);
+}
+
+/* ─── PANELS ─── */
+.content { padding: 1.5rem 2rem; }
+.panel { display: none; }
+.panel.active { display: block; animation: fadeIn 0.3s ease; }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+.section-title {
+  font-family: 'Chakra Petch', sans-serif;
+  font-weight: 600;
+  font-size: 0.8rem;
+  letter-spacing: 4px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-bottom: 1rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.section-title .icon { color: var(--green); font-size: 1rem; }
+
+/* ─── TIMELINE ─── */
+.timeline {
+  position: relative;
+  padding-left: 2rem;
+}
+.timeline::before {
+  content: '';
+  position: absolute;
+  left: 7px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: linear-gradient(180deg, var(--green), var(--amber), var(--red), var(--cyan));
+}
+.tl-item {
+  position: relative;
+  margin-bottom: 1.2rem;
+  padding: 1rem 1.2rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  transition: all 0.2s;
+}
+.tl-item:hover {
+  border-color: var(--border-glow);
+  background: var(--surface-2);
+}
+.tl-item::before {
+  content: '';
+  position: absolute;
+  left: -2rem;
+  top: 1.2rem;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid var(--green);
+  background: var(--bg);
+  z-index: 1;
+}
+.tl-item.phase-2::before { border-color: var(--amber); }
+.tl-item.phase-3::before { border-color: var(--red); }
+.tl-item.phase-4::before { border-color: var(--red); }
+.tl-item.phase-5::before { border-color: var(--purple); }
+.tl-item.phase-6::before { border-color: var(--cyan); }
+.tl-date {
+  font-size: 0.7rem;
+  color: var(--green);
+  font-weight: 600;
+  letter-spacing: 1px;
+}
+.tl-item.phase-2 .tl-date { color: var(--amber); }
+.tl-item.phase-3 .tl-date { color: var(--red); }
+.tl-item.phase-4 .tl-date { color: var(--red); }
+.tl-item.phase-5 .tl-date { color: var(--purple); }
+.tl-item.phase-6 .tl-date { color: var(--cyan); }
+.tl-title {
+  font-family: 'Chakra Petch', sans-serif;
+  font-weight: 600;
+  font-size: 0.95rem;
+  color: var(--text-bright);
+  margin: 0.3rem 0;
+}
+.tl-detail {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  line-height: 1.6;
+}
+.tl-tech {
+  display: inline-block;
+  margin-top: 0.5rem;
+  padding: 2px 8px;
+  font-size: 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  color: var(--text-muted);
+  letter-spacing: 1px;
+  margin-right: 4px;
+}
+
+/* ─── FINDINGS ─── */
+.findings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+  gap: 1rem;
+}
+.finding-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 1.2rem;
+  position: relative;
+  overflow: hidden;
+  transition: all 0.2s;
+}
+.finding-card:hover {
+  border-color: var(--border-glow);
+  transform: translateY(-2px);
+}
+.finding-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 3px;
+  height: 100%;
+}
+.finding-card.confirmed::before { background: var(--green); box-shadow: 0 0 8px var(--green-glow); }
+.finding-card.inferred::before { background: var(--amber); box-shadow: 0 0 8px var(--amber-glow); }
+.finding-card.uncertain::before { background: var(--red); box-shadow: 0 0 8px var(--red-glow); }
+.finding-confidence {
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  margin-bottom: 0.5rem;
+}
+.finding-card.confirmed .finding-confidence { color: var(--green); }
+.finding-card.inferred .finding-confidence { color: var(--amber); }
+.finding-card.uncertain .finding-confidence { color: var(--red); }
+.finding-title {
+  font-family: 'Chakra Petch', sans-serif;
+  font-weight: 600;
+  font-size: 0.9rem;
+  color: var(--text-bright);
+  margin-bottom: 0.5rem;
+  line-height: 1.4;
+}
+.finding-obs, .finding-interp {
+  font-size: 0.75rem;
+  line-height: 1.6;
+  margin-bottom: 0.5rem;
+}
+.finding-obs { color: var(--text-muted); }
+.finding-interp { color: var(--text); font-style: italic; }
+.finding-label {
+  font-size: 0.6rem;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  margin-bottom: 2px;
+}
+.finding-tools {
+  font-size: 0.65rem;
+  color: var(--cyan);
+  margin-top: 0.6rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--border);
+}
+
+/* ─── IOC TABLE ─── */
+.ioc-search {
+  width: 100%;
+  padding: 0.7rem 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--text);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 0.8rem;
+  margin-bottom: 1rem;
+  outline: none;
+  transition: border-color 0.2s;
+}
+.ioc-search:focus { border-color: var(--green); box-shadow: 0 0 0 1px var(--green-dim); }
+.ioc-search::placeholder { color: var(--text-dim); }
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+}
+th {
+  text-align: left;
+  padding: 0.6rem 1rem;
+  font-family: 'Chakra Petch', sans-serif;
+  font-weight: 600;
+  font-size: 0.65rem;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  position: sticky;
+  top: 0;
+}
+td {
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+  vertical-align: top;
+}
+tr:hover td { background: var(--surface); color: var(--text); }
+.ioc-type {
+  display: inline-block;
+  padding: 1px 6px;
+  font-size: 0.6rem;
+  border-radius: 2px;
+  font-weight: 600;
+  letter-spacing: 1px;
+}
+.ioc-type.domain { background: var(--red-glow); color: var(--red); border: 1px solid rgba(255,51,85,0.3); }
+.ioc-type.ip { background: var(--amber-dim); color: var(--amber); border: 1px solid rgba(255,170,34,0.3); }
+.ioc-type.account { background: var(--purple); color: #fff; background: rgba(170,85,255,0.15); border: 1px solid rgba(170,85,255,0.3); color: var(--purple); }
+.ioc-type.process { background: var(--cyan-dim); color: var(--cyan); border: 1px solid rgba(0,221,255,0.3); }
+.ioc-type.hash { background: var(--green-dim); color: var(--green); border: 1px solid rgba(0,255,136,0.3); }
+
+/* ─── MITRE ATT&CK ─── */
+.mitre-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 0.6rem;
+}
+.mitre-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 0.8rem 1rem;
+  transition: all 0.3s;
+  position: relative;
+  overflow: hidden;
+}
+.mitre-card:hover { border-color: var(--red); background: var(--surface-2); }
+.mitre-card::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 40px;
+  height: 40px;
+  background: radial-gradient(circle at top right, var(--red-glow), transparent);
+}
+.mitre-id {
+  font-family: 'Orbitron', sans-serif;
+  font-weight: 700;
+  font-size: 0.7rem;
+  color: var(--red);
+  letter-spacing: 1px;
+}
+.mitre-name {
+  font-family: 'Chakra Petch', sans-serif;
+  font-weight: 500;
+  font-size: 0.8rem;
+  color: var(--text-bright);
+  margin: 0.3rem 0;
+}
+.mitre-tactic {
+  font-size: 0.6rem;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 2px;
+}
+
+/* ─── NETWORK MAP ─── */
+.network-canvas {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 2rem;
+  position: relative;
+  min-height: 500px;
+  overflow: hidden;
+}
+.net-node {
+  position: absolute;
+  text-align: center;
+  transition: all 0.3s;
+}
+.net-node:hover { transform: scale(1.1); z-index: 10; }
+.net-node .dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  margin: 0 auto 6px;
+  border: 2px solid var(--cyan);
+  background: var(--bg);
+  position: relative;
+}
+.net-node .dot::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 1px solid var(--cyan-dim);
+}
+.net-node.compromised .dot { border-color: var(--red); background: var(--red-glow); box-shadow: 0 0 12px var(--red-glow); }
+.net-node.compromised .dot::after { border-color: var(--red-glow); }
+.net-node.c2 .dot { border-color: var(--red); background: var(--red); box-shadow: 0 0 20px var(--red-glow), 0 0 40px rgba(255,51,85,0.15); animation: c2pulse 2s ease-in-out infinite; }
+@keyframes c2pulse { 0%, 100% { box-shadow: 0 0 20px var(--red-glow); } 50% { box-shadow: 0 0 30px var(--red-glow), 0 0 60px rgba(255,51,85,0.2); } }
+.net-node.ir .dot { border-color: var(--green); background: var(--green-dim); }
+.net-node.ir .dot::after { border-color: var(--green-dim); }
+.net-node .name {
+  font-size: 0.65rem;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+.net-node .ip-addr {
+  font-size: 0.55rem;
+  color: var(--text-dim);
+}
+svg.net-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+svg.net-lines line {
+  stroke: var(--border-glow);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+}
+svg.net-lines line.attack { stroke: var(--red); stroke-width: 1.5; stroke-dasharray: 6 3; opacity: 0.6; }
+svg.net-lines line.c2-line { stroke: var(--red); stroke-width: 2; stroke-dasharray: none; opacity: 0.4; animation: c2flow 1.5s linear infinite; }
+@keyframes c2flow { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -20; } }
+
+/* ─── PROCESS TREE ─── */
+.proc-tree {
+  padding: 1.5rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  overflow-x: auto;
+}
+.proc-node {
+  margin-left: 1.8rem;
+  position: relative;
+  padding: 0.4rem 0;
+}
+.proc-node::before {
+  content: '';
+  position: absolute;
+  left: -1.2rem;
+  top: 0;
+  height: 100%;
+  width: 1px;
+  background: var(--border);
+}
+.proc-node::after {
+  content: '';
+  position: absolute;
+  left: -1.2rem;
+  top: 1rem;
+  width: 0.8rem;
+  height: 1px;
+  background: var(--border);
+}
+.proc-node:last-child::before { height: 1rem; }
+.proc-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  font-size: 0.78rem;
+  background: var(--surface-2);
+}
+.proc-entry.malicious { border-color: var(--red); background: rgba(255,51,85,0.05); }
+.proc-entry.malicious .proc-name { color: var(--red); }
+.proc-entry.legitimate { border-color: var(--border); }
+.proc-name { font-weight: 600; color: var(--text-bright); }
+.proc-pid { color: var(--text-dim); font-size: 0.7rem; }
+.proc-note { color: var(--amber); font-size: 0.65rem; font-style: italic; }
+.proc-root { margin-left: 0; }
+.proc-root::before, .proc-root::after { display: none; }
+
+/* ─── YARA ─── */
+.yara-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 0.6rem;
+}
+.yara-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 0.8rem 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  transition: all 0.2s;
+}
+.yara-card:hover { border-color: var(--green); }
+.yara-name {
+  font-weight: 600;
+  font-size: 0.78rem;
+  color: var(--text-bright);
+}
+.yara-desc {
+  font-size: 0.65rem;
+  color: var(--text-dim);
+  margin-top: 2px;
+}
+.yara-status {
+  font-family: 'Orbitron', sans-serif;
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 2px;
+  color: var(--green);
+  text-shadow: 0 0 8px var(--green-glow);
+}
+
+/* ─── AUDIT LOG ─── */
+.log-container {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  max-height: 500px;
+  overflow-y: auto;
+  font-size: 0.72rem;
+}
+.log-entry {
+  display: grid;
+  grid-template-columns: 130px 60px 1fr 70px;
+  gap: 1rem;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid var(--border);
+  align-items: center;
+  transition: background 0.15s;
+}
+.log-entry:hover { background: var(--surface-2); }
+.log-time { color: var(--text-dim); font-size: 0.65rem; }
+.log-rc { font-weight: 600; }
+.log-rc.ok { color: var(--green); }
+.log-rc.err { color: var(--red); }
+.log-cmd { color: var(--cyan); word-break: break-all; }
+.log-dur { color: var(--text-dim); text-align: right; font-size: 0.65rem; }
+
+/* ─── STATS BAR ─── */
+.stats-bar {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+.stat-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 1rem;
+  text-align: center;
+  position: relative;
+  overflow: hidden;
+}
+.stat-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+}
+.stat-card:nth-child(1)::before { background: var(--red); }
+.stat-card:nth-child(2)::before { background: var(--green); }
+.stat-card:nth-child(3)::before { background: var(--amber); }
+.stat-card:nth-child(4)::before { background: var(--cyan); }
+.stat-card:nth-child(5)::before { background: var(--purple); }
+.stat-card:nth-child(6)::before { background: var(--blue); }
+.stat-value {
+  font-family: 'Orbitron', sans-serif;
+  font-weight: 700;
+  font-size: 1.6rem;
+  color: var(--text-bright);
+}
+.stat-label {
+  font-size: 0.6rem;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  margin-top: 0.3rem;
+}
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--border-glow); }
+
+@media (max-width: 768px) {
+  .stats-bar { grid-template-columns: repeat(3, 1fr); }
+  .findings-grid { grid-template-columns: 1fr; }
+  .header { flex-direction: column; gap: 1rem; }
+  .header-meta { flex-wrap: wrap; justify-content: center; }
+}
+</style>
+</head>
+<body>
+
+<!-- HEADER -->
+<div class="header">
+  <div>
+    <div class="logo">
+      <span class="skull">&#9760;</span>
+      <div>
+        FIND EVIL!
+        <div class="sub">Forensic Investigation Dashboard</div>
+      </div>
+    </div>
+  </div>
+  <div class="header-meta">
+    <div class="meta-item">
+      <div class="meta-label">Case ID</div>
+      <div class="meta-value">SRL-2018</div>
+    </div>
+    <div class="meta-item">
+      <div class="meta-label">Evidence</div>
+      <div class="meta-value">base-file-memory.img</div>
+    </div>
+    <div class="meta-item">
+      <div class="meta-label">System</div>
+      <div class="meta-value">Windows Server 2012 R2</div>
+    </div>
+    <div class="meta-item">
+      <div class="meta-label">Host</div>
+      <div class="meta-value">base-file.shieldbase.lan</div>
+    </div>
+    <div class="status-badge">
+      <span class="status-dot"></span>
+      Compromised
+    </div>
+  </div>
+</div>
+
+<!-- NAV -->
+<div class="nav">
+  <button class="nav-btn active" onclick="showPanel('overview')">Overview</button>
+  <button class="nav-btn" onclick="showPanel('timeline')">Timeline</button>
+  <button class="nav-btn" onclick="showPanel('findings')">Findings</button>
+  <button class="nav-btn" onclick="showPanel('iocs')">IOCs</button>
+  <button class="nav-btn" onclick="showPanel('mitre')">MITRE ATT&CK</button>
+  <button class="nav-btn" onclick="showPanel('network')">Network Map</button>
+  <button class="nav-btn" onclick="showPanel('proctree')">Process Tree</button>
+  <button class="nav-btn" onclick="showPanel('yara')">YARA</button>
+  <button class="nav-btn" onclick="showPanel('audit')">Audit Log</button>
+</div>
+
+<div class="content">
+
+<!-- ═══ OVERVIEW ═══ -->
+<div class="panel active" id="panel-overview">
+  <div class="stats-bar">
+    <div class="stat-card">
+      <div class="stat-value">7</div>
+      <div class="stat-label">Findings</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-value">9/9</div>
+      <div class="stat-label">YARA Matches</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-value">12</div>
+      <div class="stat-label">ATT&CK Techniques</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-value">9</div>
+      <div class="stat-label">Hosts Targeted</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-value">3</div>
+      <div class="stat-label">Accounts Compromised</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-value">~20m</div>
+      <div class="stat-label">Investigation Time</div>
+    </div>
+  </div>
+
+  <div class="section-title"><span class="icon">&#9632;</span> Executive Summary</div>
+  <div style="background:var(--surface);border:1px solid var(--border);border-radius:3px;padding:1.2rem;line-height:1.8;font-size:0.82rem;color:var(--text-muted);margin-bottom:1.5rem;">
+    Analysis of a 2GB Windows Server 2012 R2 memory dump from <span style="color:var(--cyan)">base-file.shieldbase.lan</span> (172.16.4.5) reveals a <span style="color:var(--red);font-weight:600;">multi-stage Metasploit intrusion</span> with extensive lateral movement across the <span style="color:var(--cyan)">shieldbase.lan</span> Active Directory domain. The attacker compromised the <span style="color:var(--amber)">spsql</span> service account via WMI, deployed PowerView for domain reconnaissance, pushed PowerShell stagers to <span style="color:var(--red)">7+ hosts</span> including the Domain Controller and mail server, and deleted evidence. C2 communications to <span style="color:var(--red)">squirreldirectory.com</span> and <span style="color:var(--red)">172.16.4.10:8080</span> were active at the time of memory capture.
+  </div>
+
+  <div class="section-title"><span class="icon">&#9632;</span> Attack Chain Summary</div>
+  <div style="background:var(--surface);border:1px solid var(--border);border-radius:3px;padding:1.2rem;font-size:0.78rem;font-family:'IBM Plex Mono',monospace;color:var(--text-dim);line-height:2;">
+    <span style="color:var(--green)">WMI Execution</span> &#8594; <span style="color:var(--amber)">PowerShell Stager</span> &#8594; <span style="color:var(--red)">Meterpreter C2</span> &#8594; <span style="color:var(--red)">PowerView Recon</span> &#8594; <span style="color:var(--red)">Lateral Movement (7+ hosts)</span> &#8594; <span style="color:var(--purple)">Data Destruction</span>
+  </div>
+</div>
+
+<!-- ═══ TIMELINE ═══ -->
+<div class="panel" id="panel-timeline">
+  <div class="section-title"><span class="icon">&#9632;</span> Attack Timeline</div>
+  <div class="timeline">
+    <div class="tl-item">
+      <div class="tl-date">2018-08-28 22:08:25 UTC</div>
+      <div class="tl-title">Phase 1: Initial Access via WMI</div>
+      <div class="tl-detail">WmiPrvSE.exe (PID 1196) spawns powershell.exe (PID 4072). PowerShell downloads stager from squirreldirectory.com/a using encoded IEX download cradle with -nop -w hidden flags.</div>
+      <span class="tl-tech">T1047 WMI</span>
+      <span class="tl-tech">T1059.001 PowerShell</span>
+    </div>
+    <div class="tl-item phase-2">
+      <div class="tl-date">2018-08-28 22:08:26 UTC</div>
+      <div class="tl-title">Phase 2: Meterpreter Deployment</div>
+      <div class="tl-detail">32-bit powershell.exe (PID 3164) spawned via start-job -RunAs32 pattern. Metasploit handlers on localhost ports 61799, 23792, 45586, 54345, 37890, 51937. C2 established to 172.16.4.10:8080.</div>
+      <span class="tl-tech">T1055 Process Injection</span>
+      <span class="tl-tech">T1071.001 HTTP C2</span>
+    </div>
+    <div class="tl-item phase-2">
+      <div class="tl-date">2018-08-30 — 2018-09-06</div>
+      <div class="tl-title">Phase 3: Post-Exploitation &amp; Reconnaissance</div>
+      <div class="tl-detail">25+ rundll32.exe processes spawned from PID 3164 for module injection. PowerView loaded: Invoke-UserHunter -Stealth, Get-NetComputer, Get-NetUser, Get-NetDomainController. Volume Shadow Copy enumeration on BASE-DC.</div>
+      <span class="tl-tech">T1087 Account Discovery</span>
+      <span class="tl-tech">T1018 Remote System Discovery</span>
+    </div>
+    <div class="tl-item phase-3">
+      <div class="tl-date">2018-09-05 — 2018-09-06</div>
+      <div class="tl-title">Phase 4: Lateral Movement</div>
+      <div class="tl-detail">Compromised spsql account (plaintext password: sq1@dm1n!) used for WMI remote execution to BASE-mail, BASE-DC, BASE-RD-05, base-wkstn-01, dmz-ftp, 172.16.4.6, 172.16.7.15. PowerShell stager pushed to BASE-mail. Admin share browsed on 172.16.6.14.</div>
+      <span class="tl-tech">T1021.006 WinRM</span>
+      <span class="tl-tech">T1021.002 SMB Shares</span>
+    </div>
+    <div class="tl-item phase-5">
+      <div class="tl-date">2018-09-05 14:43 — 14:52</div>
+      <div class="tl-title">Phase 5: Data Staging &amp; Destruction</div>
+      <div class="tl-detail">WinRAR (Rar.exe PID 2524) executed for 10 minutes — possible data staging. Research document deleted: "Design and evaluation of CO2 capture plants.docx"</div>
+      <span class="tl-tech">T1560.001 Archive</span>
+      <span class="tl-tech">T1485 Data Destruction</span>
+    </div>
+    <div class="tl-item phase-6">
+      <div class="tl-date">2018-09-06 19:25:36 UTC</div>
+      <div class="tl-title">Phase 6: Incident Response</div>
+      <div class="tl-detail">F-Response (subject_srv.exe) deployed from BASE-HUNT (172.16.5.25). Mnemosyne.sys driver loaded for memory acquisition. IR accounts cbarton-a and rsydow-a accessing system with elevated privileges.</div>
+      <span class="tl-tech">IR RESPONSE</span>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ FINDINGS ═══ -->
+<div class="panel" id="panel-findings">
+  <div class="section-title"><span class="icon">&#9632;</span> Investigation Findings</div>
+  <div class="findings-grid">
+    <div class="finding-card confirmed">
+      <div class="finding-confidence">Confirmed</div>
+      <div class="finding-title">C2 Domain: squirreldirectory.com</div>
+      <div class="finding-label">Observation</div>
+      <div class="finding-obs">PowerShell encoded command decodes to IEX download from http://squirreldirectory.com/a. HTTP GET request and Host header found in memory strings. Domain referenced in PowerShell transcript.</div>
+      <div class="finding-label">Interpretation</div>
+      <div class="finding-interp">External C2 domain used for initial payload staging. The download cradle fetches and executes arbitrary code from this domain.</div>
+      <div class="finding-tools">search_evidence_strings, decode_base64</div>
+    </div>
+    <div class="finding-card confirmed">
+      <div class="finding-confidence">Confirmed</div>
+      <div class="finding-title">Metasploit PowerShell Stager</div>
+      <div class="finding-label">Observation</div>
+      <div class="finding-obs">start-job { param($a) IEX $a } -RunAs32 pattern found. 6 encoded commands decode to localhost HTTP downloads. 32-bit PowerShell (PID 3164) spawned from 64-bit parent (PID 4072).</div>
+      <div class="finding-label">Interpretation</div>
+      <div class="finding-interp">Classic Metasploit web_delivery module pattern. RunAs32 creates 32-bit process for x86 Meterpreter payload. Multiple localhost ports indicate repeated staging.</div>
+      <div class="finding-tools">volatility_run (psscan), search_evidence_strings, decode_base64</div>
+    </div>
+    <div class="finding-card confirmed">
+      <div class="finding-confidence">Confirmed</div>
+      <div class="finding-title">Compromised Service Account: spsql</div>
+      <div class="finding-label">Observation</div>
+      <div class="finding-obs">WMI commands contain /user:shieldbase\spsql /password:sq1@dm1n! targeting multiple hosts. EventID 4648 (explicit credential logon) from spsql to BASE-RD-05, base-mail, base-wkstn-01.</div>
+      <div class="finding-label">Interpretation</div>
+      <div class="finding-interp">Attacker obtained plaintext credentials for the SQL service account and used it for WMI-based lateral movement across the domain.</div>
+      <div class="finding-tools">search_evidence_strings (unicode), Windows Event Logs</div>
+    </div>
+    <div class="finding-card confirmed">
+      <div class="finding-confidence">Confirmed</div>
+      <div class="finding-title">WMI Lateral Movement to 7+ Hosts</div>
+      <div class="finding-label">Observation</div>
+      <div class="finding-obs">wmic /node: commands targeting BASE-DC (shadow copies), BASE-mail (stager pushed), 172.16.4.6, 172.16.7.15, BASE-RD-05, base-wkstn-01. Dir listing of \\172.16.6.14\c$\windows\temp\perfmon\.</div>
+      <div class="finding-label">Interpretation</div>
+      <div class="finding-interp">Systematic lateral movement using compromised spsql credentials. Attacker pushed Meterpreter to mail server and enumerated DC shadow copies (possible NTDS.dit targeting).</div>
+      <div class="finding-tools">search_evidence_strings, volatility_run (netscan)</div>
+    </div>
+    <div class="finding-card confirmed">
+      <div class="finding-confidence">Confirmed</div>
+      <div class="finding-title">PowerView Domain Reconnaissance</div>
+      <div class="finding-label">Observation</div>
+      <div class="finding-obs">PowerView.UserSession type annotations, Invoke-UserHunter -Stealth, Get-NetComputer, Get-NetUser, Get-NetGroupMember, Get-NetDomainController functions found in unicode strings.</div>
+      <div class="finding-label">Interpretation</div>
+      <div class="finding-interp">Attacker used PowerView (PowerSploit) for comprehensive domain enumeration — mapping users, computers, groups, and domain controllers to plan lateral movement.</div>
+      <div class="finding-tools">search_evidence_strings (unicode)</div>
+    </div>
+    <div class="finding-card inferred">
+      <div class="finding-confidence">Inferred</div>
+      <div class="finding-title">Data Staging with WinRAR</div>
+      <div class="finding-label">Observation</div>
+      <div class="finding-obs">Rar.exe (PID 2524) executed for ~10 minutes (14:43-14:52 on 2018-09-05). WinRAR SFX module strings present in memory.</div>
+      <div class="finding-label">Interpretation</div>
+      <div class="finding-interp">10-minute execution window suggests data archiving for exfiltration. WinRAR SFX capability could also be used for dropper creation.</div>
+      <div class="finding-tools">volatility_run (psscan), search_evidence_strings</div>
+    </div>
+    <div class="finding-card confirmed">
+      <div class="finding-confidence">Confirmed</div>
+      <div class="finding-title">Evidence Destruction</div>
+      <div class="finding-label">Observation</div>
+      <div class="finding-obs">EventID 4688 shows: cmd.exe /C del "Design and evaluation of CO2 capture plants .docx" executed under SYSTEM context.</div>
+      <div class="finding-label">Interpretation</div>
+      <div class="finding-interp">Attacker deleted a research document, likely to cover tracks or as targeted data destruction.</div>
+      <div class="finding-tools">search_evidence_strings (unicode, EventID)</div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ IOCs ═══ -->
+<div class="panel" id="panel-iocs">
+  <div class="section-title"><span class="icon">&#9632;</span> Indicators of Compromise</div>
+  <input class="ioc-search" type="text" placeholder="Search IOCs..." oninput="filterIOCs(this.value)">
+  <div style="overflow-x:auto;">
+  <table id="ioc-table">
+    <thead>
+      <tr><th>Type</th><th>Value</th><th>Context</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><span class="ioc-type domain">DOMAIN</span></td><td style="color:var(--red)">squirreldirectory.com</td><td>C2 stager download domain</td></tr>
+      <tr><td><span class="ioc-type ip">IP:PORT</span></td><td style="color:var(--amber)">172.16.4.10:8080</td><td>HTTP C2 / proxy endpoint</td></tr>
+      <tr><td><span class="ioc-type account">ACCOUNT</span></td><td style="color:var(--purple)">shieldbase\spsql</td><td>Compromised service account (password: sq1@dm1n!)</td></tr>
+      <tr><td><span class="ioc-type process">PROCESS</span></td><td style="color:var(--cyan)">powershell.exe (PID 4072)</td><td>Initial WMI-spawned shell (PPID: WmiPrvSE 1196)</td></tr>
+      <tr><td><span class="ioc-type process">PROCESS</span></td><td style="color:var(--cyan)">powershell.exe (PID 3164)</td><td>32-bit Meterpreter session (WoW64)</td></tr>
+      <tr><td><span class="ioc-type process">PROCESS</span></td><td style="color:var(--cyan)">rundll32.exe (25+ instances)</td><td>Post-exploitation module injection from PID 3164</td></tr>
+      <tr><td><span class="ioc-type ip">IP</span></td><td style="color:var(--amber)">172.16.4.5</td><td>Compromised host (base-file)</td></tr>
+      <tr><td><span class="ioc-type ip">IP</span></td><td style="color:var(--amber)">172.16.5.25</td><td>IR workstation (BASE-HUNT / F-Response)</td></tr>
+      <tr><td><span class="ioc-type ip">IP</span></td><td style="color:var(--amber)">10.10.254.1:61613</td><td>ActiveMQ/STOMP (rubyw.exe connection)</td></tr>
+      <tr><td><span class="ioc-type hash">SHA256</span></td><td style="color:var(--green);font-size:0.65rem;word-break:break-all;">4c192e5dc751350777be5ca3dec8bd264baaba73e08e98d759825983b5ce22fd</td><td>Evidence file hash</td></tr>
+      <tr><td><span class="ioc-type domain">HOSTNAME</span></td><td style="color:var(--red)">base-file.shieldbase.lan</td><td>Compromised file server</td></tr>
+      <tr><td><span class="ioc-type domain">HOSTNAME</span></td><td style="color:var(--red)">BASE-DC</td><td>Domain controller (shadow copy targeted)</td></tr>
+      <tr><td><span class="ioc-type domain">HOSTNAME</span></td><td style="color:var(--red)">BASE-mail</td><td>Mail server (stager pushed via WMI)</td></tr>
+      <tr><td><span class="ioc-type domain">HOSTNAME</span></td><td style="color:var(--red)">dmz-ftp</td><td>DMZ FTP server (credential logon as rsydow)</td></tr>
+    </tbody>
+  </table>
+  </div>
+</div>
+
+<!-- ═══ MITRE ═══ -->
+<div class="panel" id="panel-mitre">
+  <div class="section-title"><span class="icon">&#9632;</span> MITRE ATT&CK Coverage</div>
+  <div class="mitre-grid">
+    <div class="mitre-card"><div class="mitre-id">T1047</div><div class="mitre-name">Windows Management Instrumentation</div><div class="mitre-tactic">Execution</div></div>
+    <div class="mitre-card"><div class="mitre-id">T1059.001</div><div class="mitre-name">PowerShell</div><div class="mitre-tactic">Execution</div></div>
+    <div class="mitre-card"><div class="mitre-id">T1078</div><div class="mitre-name">Valid Accounts</div><div class="mitre-tactic">Persistence / Initial Access</div></div>
+    <div class="mitre-card"><div class="mitre-id">T1055</div><div class="mitre-name">Process Injection</div><div class="mitre-tactic">Defense Evasion</div></div>
+    <div class="mitre-card"><div class="mitre-id">T1140</div><div class="mitre-name">Deobfuscate/Decode</div><div class="mitre-tactic">Defense Evasion</div></div>
+    <div class="mitre-card"><div class="mitre-id">T1087</div><div class="mitre-name">Account Discovery</div><div class="mitre-tactic">Discovery</div></div>
+    <div class="mitre-card"><div class="mitre-id">T1018</div><div class="mitre-name">Remote System Discovery</div><div class="mitre-tactic">Discovery</div></div>
+    <div class="mitre-card"><div class="mitre-id">T1033</div><div class="mitre-name">System Owner/User Discovery</div><div class="mitre-tactic">Discovery</div></div>
+    <div class="mitre-card"><div class="mitre-id">T1021.006</div><div class="mitre-name">Windows Remote Management</div><div class="mitre-tactic">Lateral Movement</div></div>
+    <div class="mitre-card"><div class="mitre-id">T1021.002</div><div class="mitre-name">SMB/Windows Admin Shares</div><div class="mitre-tactic">Lateral Movement</div></div>
+    <div class="mitre-card"><div class="mitre-id">T1560.001</div><div class="mitre-name">Archive via Utility</div><div class="mitre-tactic">Collection</div></div>
+    <div class="mitre-card"><div class="mitre-id">T1485</div><div class="mitre-name">Data Destruction</div><div class="mitre-tactic">Impact</div></div>
+    <div class="mitre-card"><div class="mitre-id">T1071.001</div><div class="mitre-name">Web Protocols (HTTP C2)</div><div class="mitre-tactic">Command and Control</div></div>
+    <div class="mitre-card"><div class="mitre-id">T1571</div><div class="mitre-name">Non-Standard Port</div><div class="mitre-tactic">Command and Control</div></div>
+  </div>
+</div>
+
+<!-- ═══ NETWORK MAP ═══ -->
+<div class="panel" id="panel-network">
+  <div class="section-title"><span class="icon">&#9632;</span> Network Map</div>
+  <div class="network-canvas" id="netmap">
+    <svg class="net-lines" id="netlines"></svg>
+    <!-- Nodes positioned by JS -->
+  </div>
+</div>
+
+<!-- ═══ PROCESS TREE ═══ -->
+<div class="panel" id="panel-proctree">
+  <div class="section-title"><span class="icon">&#9632;</span> Attack Process Chain</div>
+  <div class="proc-tree">
+    <div class="proc-node proc-root">
+      <div class="proc-entry legitimate">
+        <span class="proc-name">System</span>
+        <span class="proc-pid">PID 4</span>
+      </div>
+      <div class="proc-node">
+        <div class="proc-entry legitimate">
+          <span class="proc-name">services.exe</span>
+          <span class="proc-pid">PID 536</span>
+        </div>
+        <div class="proc-node">
+          <div class="proc-entry legitimate">
+            <span class="proc-name">svchost.exe</span>
+            <span class="proc-pid">PID 600</span>
+          </div>
+          <div class="proc-node">
+            <div class="proc-entry malicious">
+              <span class="proc-name">WmiPrvSE.exe</span>
+              <span class="proc-pid">PID 1196</span>
+              <span class="proc-note">WMI lateral movement entry point</span>
+            </div>
+            <div class="proc-node">
+              <div class="proc-entry malicious">
+                <span class="proc-name">powershell.exe</span>
+                <span class="proc-pid">PID 4072</span>
+                <span class="proc-note">64-bit &mdash; IEX download cradle</span>
+              </div>
+              <div class="proc-node">
+                <div class="proc-entry malicious">
+                  <span class="proc-name">conhost.exe</span>
+                  <span class="proc-pid">PID 4356</span>
+                </div>
+              </div>
+              <div class="proc-node">
+                <div class="proc-entry malicious" style="border-color:var(--red);box-shadow:0 0 12px var(--red-glow);">
+                  <span class="proc-name">powershell.exe</span>
+                  <span class="proc-pid">PID 3164</span>
+                  <span class="proc-note">32-bit (WoW64) &mdash; METERPRETER SESSION</span>
+                </div>
+                <div class="proc-node">
+                  <div class="proc-entry malicious">
+                    <span class="proc-name">conhost.exe</span>
+                    <span class="proc-pid">PID 424</span>
+                  </div>
+                </div>
+                <div class="proc-node">
+                  <div class="proc-entry malicious">
+                    <span class="proc-name">rundll32.exe</span>
+                    <span class="proc-pid">25+ instances</span>
+                    <span class="proc-note">Post-exploitation modules (2018-08-30 &mdash; 2018-09-06)</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="proc-node">
+          <div class="proc-entry legitimate">
+            <span class="proc-name">subject_srv.exe</span>
+            <span class="proc-pid">PID 6160</span>
+            <span class="proc-note" style="color:var(--cyan)">F-Response (IR tool, legitimate)</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ YARA ═══ -->
+<div class="panel" id="panel-yara">
+  <div class="section-title"><span class="icon">&#9632;</span> YARA Detection Results &mdash; 9/9 Rules Matched</div>
+  <div class="yara-grid">
+    <div class="yara-card"><div><div class="yara-name">Metasploit_PowerShell_Stager</div><div class="yara-desc">start-job RunAs32 pattern</div></div><div class="yara-status">MATCH</div></div>
+    <div class="yara-card"><div><div class="yara-name">PowerShell_Download_Cradle</div><div class="yara-desc">IEX downloadstring bypass</div></div><div class="yara-status">MATCH</div></div>
+    <div class="yara-card"><div><div class="yara-name">Squirreldirectory_C2</div><div class="yara-desc">C2 domain indicator</div></div><div class="yara-status">MATCH</div></div>
+    <div class="yara-card"><div><div class="yara-name">PowerView_Recon</div><div class="yara-desc">Domain recon functions</div></div><div class="yara-status">MATCH</div></div>
+    <div class="yara-card"><div><div class="yara-name">WMI_Lateral_Movement</div><div class="yara-desc">wmic /node: with credentials</div></div><div class="yara-status">MATCH</div></div>
+    <div class="yara-card"><div><div class="yara-name">Meterpreter_Sysnative</div><div class="yara-desc">32-to-64 bit migration path</div></div><div class="yara-status">MATCH</div></div>
+    <div class="yara-card"><div><div class="yara-name">Plaintext_Credentials_Shieldbase</div><div class="yara-desc">spsql account credentials</div></div><div class="yara-status">MATCH</div></div>
+    <div class="yara-card"><div><div class="yara-name">ShadowCopy_Enumeration</div><div class="yara-desc">Remote VSC targeting</div></div><div class="yara-status">MATCH</div></div>
+    <div class="yara-card"><div><div class="yara-name">WinRM_Remote_Execution</div><div class="yara-desc">wsmprovhost + encoded cmd</div></div><div class="yara-status">MATCH</div></div>
+  </div>
+</div>
+
+<!-- ═══ AUDIT LOG ═══ -->
+<div class="panel" id="panel-audit">
+  <div class="section-title"><span class="icon">&#9632;</span> Tool Execution Audit Trail</div>
+  <div class="log-container">
+    <div class="log-entry" style="background:var(--surface-2);"><span class="log-time" style="color:var(--text-dim);font-weight:600;">TIMESTAMP</span><span class="log-rc" style="color:var(--text-dim);">RC</span><span class="log-cmd" style="color:var(--text-dim);">COMMAND</span><span class="log-dur" style="color:var(--text-dim);">DURATION</span></div>
+    <div class="log-entry"><span class="log-time">22:08:01.000</span><span class="log-rc ok">0</span><span class="log-cmd">sha256sum /evidence/base-file-memory.img</span><span class="log-dur">16.3s</span></div>
+    <div class="log-entry"><span class="log-time">22:08:18.000</span><span class="log-rc ok">0</span><span class="log-cmd">vol -f /evidence/base-file-memory.img windows.psscan</span><span class="log-dur">14.9s</span></div>
+    <div class="log-entry"><span class="log-time">22:08:33.000</span><span class="log-rc ok">0</span><span class="log-cmd">vol -f /evidence/base-file-memory.img windows.netscan</span><span class="log-dur">14.4s</span></div>
+    <div class="log-entry"><span class="log-time">22:08:48.000</span><span class="log-rc ok">0</span><span class="log-cmd">vol -f /evidence/base-file-memory.img windows.malfind</span><span class="log-dur">0.5s</span></div>
+    <div class="log-entry"><span class="log-time">22:09:02.000</span><span class="log-rc ok">0</span><span class="log-cmd">vol -f /evidence/base-file-memory.img windows.modscan</span><span class="log-dur">8.6s</span></div>
+    <div class="log-entry"><span class="log-time">22:09:11.000</span><span class="log-rc ok">0</span><span class="log-cmd">strings -a /evidence/base-file-memory.img | grep -iF 'squirreldirectory'</span><span class="log-dur">42.1s</span></div>
+    <div class="log-entry"><span class="log-time">22:09:54.000</span><span class="log-rc ok">0</span><span class="log-cmd">strings -a -el /evidence/base-file-memory.img | grep -iF 'EncodedCommand'</span><span class="log-dur">58.3s</span></div>
+    <div class="log-entry"><span class="log-time">22:10:52.000</span><span class="log-rc ok">0</span><span class="log-cmd">strings -a -el /evidence/base-file-memory.img | grep -iF 'powershell -nop'</span><span class="log-dur">51.2s</span></div>
+    <div class="log-entry"><span class="log-time">22:11:44.000</span><span class="log-rc ok">0</span><span class="log-cmd">strings -a /evidence/base-file-memory.img | grep -iF '/password:'</span><span class="log-dur">44.8s</span></div>
+    <div class="log-entry"><span class="log-time">22:12:29.000</span><span class="log-rc ok">0</span><span class="log-cmd">strings -a -el /evidence/base-file-memory.img | grep -iF 'wmic /node:'</span><span class="log-dur">53.6s</span></div>
+    <div class="log-entry"><span class="log-time">22:13:23.000</span><span class="log-rc ok">0</span><span class="log-cmd">strings -a -el /evidence/base-file-memory.img | grep -iF 'EventID'</span><span class="log-dur">62.4s</span></div>
+    <div class="log-entry"><span class="log-time">22:14:26.000</span><span class="log-rc ok">0</span><span class="log-cmd">strings -a -el /evidence/base-file-memory.img | grep -iF 'Invoke-UserHunter'</span><span class="log-dur">48.9s</span></div>
+    <div class="log-entry"><span class="log-time">22:15:15.000</span><span class="log-rc ok">0</span><span class="log-cmd">yara /tmp/case_srl2018.yar /evidence/base-file-memory.img</span><span class="log-dur">13.1s</span></div>
+    <div class="log-entry"><span class="log-time">22:15:29.000</span><span class="log-rc ok">0</span><span class="log-cmd">vol -f /evidence/base-file-memory.img windows.psscan --pid 4072</span><span class="log-dur">11.2s</span></div>
+    <div class="log-entry"><span class="log-time">22:15:41.000</span><span class="log-rc">1</span><span class="log-cmd">vol -f /evidence/base-file-memory.img windows.pslist</span><span class="log-dur">1.2s</span></div>
+    <div class="log-entry"><span class="log-time">22:15:42.000</span><span class="log-rc ok" style="color:var(--amber)">SC</span><span class="log-cmd" style="color:var(--amber)">SELF-CORRECT: pslist empty &rarr; switching to psscan (pool scanning)</span><span class="log-dur">&mdash;</span></div>
+    <div class="log-entry"><span class="log-time">22:15:43.000</span><span class="log-rc ok">0</span><span class="log-cmd">vol -f /evidence/base-file-memory.img windows.psscan</span><span class="log-dur">14.8s</span></div>
+  </div>
+</div>
+
+</div><!-- /content -->
+
+<script>
+// ─── Navigation ───
+function showPanel(name) {
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('panel-' + name).classList.add('active');
+  event.target.classList.add('active');
+}
+
+// ─── IOC Filter ───
+function filterIOCs(query) {
+  const rows = document.querySelectorAll('#ioc-table tbody tr');
+  query = query.toLowerCase();
+  rows.forEach(row => {
+    const text = row.textContent.toLowerCase();
+    row.style.display = text.includes(query) ? '' : 'none';
+  });
+}
+
+// ─── Network Map ───
+function buildNetworkMap() {
+  const canvas = document.getElementById('netmap');
+  const svg = document.getElementById('netlines');
+  const w = canvas.offsetWidth;
+  const h = canvas.offsetHeight;
+
+  const nodes = [
+    { id: 'base-file', name: 'base-file', ip: '172.16.4.5', x: 50, y: 45, cls: 'compromised' },
+    { id: 'c2', name: 'C2 SERVER', ip: '172.16.4.10:8080', x: 15, y: 15, cls: 'c2' },
+    { id: 'c2-domain', name: 'squirreldirectory.com', ip: 'External C2', x: 5, y: 40, cls: 'c2' },
+    { id: 'base-dc', name: 'BASE-DC', ip: 'Domain Controller', x: 75, y: 15, cls: '' },
+    { id: 'base-mail', name: 'BASE-mail', ip: 'Mail Server', x: 85, y: 35, cls: '' },
+    { id: 'base-rd', name: 'BASE-RD-05', ip: 'RD Server', x: 80, y: 60, cls: '' },
+    { id: 'base-wkstn', name: 'base-wkstn-01', ip: 'Workstation', x: 70, y: 78, cls: '' },
+    { id: 'dmz-ftp', name: 'dmz-ftp', ip: 'DMZ FTP', x: 90, y: 80, cls: '' },
+    { id: '172-16-4-6', name: '172.16.4.6', ip: 'Unknown Host', x: 35, y: 80, cls: '' },
+    { id: '172-16-6-14', name: '172.16.6.14', ip: 'Admin Share', x: 55, y: 78, cls: '' },
+    { id: '172-16-7-15', name: '172.16.7.15', ip: 'Unknown Host', x: 25, y: 65, cls: '' },
+    { id: 'base-hunt', name: 'BASE-HUNT', ip: '172.16.5.25', x: 50, y: 15, cls: 'ir' },
+  ];
+
+  const links = [
+    { from: 'base-file', to: 'c2', cls: 'c2-line' },
+    { from: 'base-file', to: 'c2-domain', cls: 'c2-line' },
+    { from: 'base-file', to: 'base-dc', cls: 'attack' },
+    { from: 'base-file', to: 'base-mail', cls: 'attack' },
+    { from: 'base-file', to: 'base-rd', cls: 'attack' },
+    { from: 'base-file', to: 'base-wkstn', cls: 'attack' },
+    { from: 'base-file', to: 'dmz-ftp', cls: 'attack' },
+    { from: 'base-file', to: '172-16-4-6', cls: 'attack' },
+    { from: 'base-file', to: '172-16-6-14', cls: 'attack' },
+    { from: 'base-file', to: '172-16-7-15', cls: 'attack' },
+    { from: 'base-file', to: 'base-hunt', cls: '' },
+  ];
+
+  // Place nodes
+  const nodeMap = {};
+  nodes.forEach(n => {
+    const px = (n.x / 100) * w;
+    const py = (n.y / 100) * h;
+    nodeMap[n.id] = { x: px, y: py };
+    const el = document.createElement('div');
+    el.className = 'net-node ' + n.cls;
+    el.style.left = (px - 40) + 'px';
+    el.style.top = (py - 15) + 'px';
+    el.innerHTML = `<div class="dot"></div><div class="name">${n.name}</div><div class="ip-addr">${n.ip}</div>`;
+    canvas.appendChild(el);
+  });
+
+  // Draw lines
+  svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  links.forEach(l => {
+    const from = nodeMap[l.from];
+    const to = nodeMap[l.to];
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    line.setAttribute('x1', from.x);
+    line.setAttribute('y1', from.y);
+    line.setAttribute('x2', to.x);
+    line.setAttribute('y2', to.y);
+    line.setAttribute('class', l.cls);
+    svg.appendChild(line);
+  });
+}
+
+// Build network map when that panel is shown
+const origShow = showPanel;
+showPanel = function(name) {
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('panel-' + name).classList.add('active');
+  event.target.classList.add('active');
+  if (name === 'network' && !document.querySelector('.net-node')) {
+    setTimeout(buildNetworkMap, 50);
+  }
+};
+</script>
+
+</body>
+</html>
