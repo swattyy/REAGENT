@@ -248,28 +248,26 @@ export function LiveDashboard() {
               Attack Process Chain
             </CardTitle>
           </CardHeader>
-          <CardContent className="flex items-center justify-center gap-1 px-4 pb-3">
-            {CHAIN_NODES.map((node, i) => (
-              <div key={node.id} className="flex items-center gap-1">
-                <div className={`flex flex-col items-center gap-1 transition-all duration-500 ${
-                  evilNodes.has(node.id) ? '' : 'opacity-30'
-                }`}>
-                  <div className={`flex h-9 w-9 items-center justify-center rounded-full border-2 text-[9px] font-bold transition-all duration-500 ${
-                    evilNodes.has(node.id)
-                      ? 'border-red-500 bg-red-500/10 text-red-400 shadow-md shadow-red-500/20'
-                      : 'border-border bg-card text-muted-foreground'
-                  }`}>
-                    {node.label.charAt(0)}
+          <CardContent className="px-3 pb-3 space-y-1">
+            {[CHAIN_NODES.slice(0, 4), CHAIN_NODES.slice(4)].map((row, rowIdx) => (
+              <div key={rowIdx} className="flex items-center justify-center gap-1">
+                {row.map((node, i) => (
+                  <div key={node.id} className="flex items-center gap-1">
+                    <div className={`flex flex-col items-center gap-0.5 transition-all duration-500 ${evilNodes.has(node.id) ? '' : 'opacity-30'}`}>
+                      <div className={`flex h-8 w-8 items-center justify-center rounded-full border-2 text-[8px] font-bold transition-all duration-500 ${
+                        evilNodes.has(node.id)
+                          ? 'border-red-500 bg-red-500/10 text-red-400 shadow-md shadow-red-500/20'
+                          : 'border-border bg-card text-muted-foreground'
+                      }`}>
+                        {node.label.charAt(0)}
+                      </div>
+                      <span className={`text-[8px] font-medium leading-tight text-center w-12 truncate ${evilNodes.has(node.id) ? 'text-red-400' : 'text-muted-foreground'}`}>
+                        {node.label}
+                      </span>
+                    </div>
+                    {i < row.length - 1 && <div className="mb-3 h-px w-3 bg-border shrink-0" />}
                   </div>
-                  <span className={`text-[9px] font-medium leading-tight text-center max-w-[60px] ${
-                    evilNodes.has(node.id) ? 'text-red-400' : 'text-muted-foreground'
-                  }`}>
-                    {node.label}
-                  </span>
-                </div>
-                {i < CHAIN_NODES.length - 1 && (
-                  <div className="mb-4 h-px w-4 bg-border" />
-                )}
+                ))}
               </div>
             ))}
           </CardContent>
