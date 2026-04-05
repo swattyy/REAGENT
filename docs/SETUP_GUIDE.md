@@ -1,5 +1,6 @@
 # Setup Guide — FIND EVIL!
 
+## Getting Started
 
 ### What You Need
 - **Docker Desktop** — [download here](https://www.docker.com/products/docker-desktop/)
@@ -80,7 +81,7 @@ Results are saved to `cases/CASE-001/`.
 | `mcp_server/` | The MCP server that wraps SIFT tools with guardrails |
 | `agents/` | Investigation agents (tools, prompts, knowledge base) |
 | `core/` | Evidence detection, self-correction, report generation |
-| `yara_rules/` | Custom YARA rules (9 rules, all validated) |
+| `yara_rules/` | Custom YARA rules (16 rules across 2 cases, all validated) |
 | `docs/` | Investigation report, architecture plans |
 | `tests/` | 48 tests covering all modules |
 | `test_data/` | Evidence files (gitignored — download separately) |
@@ -91,7 +92,7 @@ Results are saved to `cases/CASE-001/`.
 1. **`docs/investigation_report.md`** — Full investigation report from the SRL-2018 case. This is what the agent produces.
 2. **`mcp_server/guardrails.py`** — The architectural security layer. Every tool call goes through here.
 3. **`agents/prompts.py`** — The investigation methodology that guides Claude's reasoning.
-4. **`yara_rules/case_srl2018.yar`** — 9 custom YARA rules that all match the evidence.
+4. **`yara_rules/`** — 16 custom YARA rules across 2 cases (9 for SRL-2018, 7 for nromanoff), all matched.
 
 ## Troubleshooting
 

@@ -5,6 +5,7 @@
 - **DevPost**: https://findevil.devpost.com/
 - **Slack**: 
 - **Dates**: April 15 – June 15, 2026
+- **Team**: Skyler Watson
 - **Prizes**: $10K / $7.5K / $4.5K + SANS Summit passes + OnDemand courses
 
 ## Challenge

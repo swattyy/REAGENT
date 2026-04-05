@@ -1,6 +1,7 @@
 # FIND EVIL! -- Accuracy Report
 
 **Project**: FIND EVIL! Autonomous DFIR Agent
+**Team**: Skyler Watson
 **Date**: 2026-04-04
 **Version**: 1.0
 
