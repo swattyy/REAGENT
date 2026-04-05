@@ -5,216 +5,443 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>FIND EVIL! — Live Investigation</title>
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Geist+Mono:wght@100;300;400;500;600;700&family=Outfit:wght@100;200;300;400;500;600;700;800;900&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@300;400;500;600;700&display=swap');
 
 *,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
 
 :root {
-  --bg: #07080b;
-  --s1: #0c0e14;
-  --s2: #11141c;
-  --s3: #171b26;
-  --bd: #1e2436;
-  --bd2: #2a3350;
-  --t: #9aa4bc;
-  --th: #d8e0f0;
-  --tl: #4a5470;
-  --txl: #262e40;
-  --g: #00e87b;
-  --gg: rgba(0,232,123,0.12);
-  --r: #ff2d55;
-  --rg: rgba(255,45,85,0.12);
-  --a: #ffb020;
-  --ag: rgba(255,176,32,0.1);
-  --c: #00c8ff;
-  --cg: rgba(0,200,255,0.08);
-  --p: #8855ff;
+  --bg-0: #070a11;
+  --bg-1: #0c1019;
+  --bg-2: #111722;
+  --bg-3: #161d2b;
+  --bg-4: #1b2334;
+  --border: #1e2740;
+  --border-2: #28334d;
+  --text-1: #e8edf5;
+  --text-2: #94a3b8;
+  --text-3: #546380;
+  --text-4: #2d3c55;
+  --accent: #3b82f6;
+  --accent-dim: rgba(59,130,246,0.10);
+  --accent-glow: rgba(59,130,246,0.25);
+  --green: #10b981;
+  --green-dim: rgba(16,185,129,0.08);
+  --green-muted: #0d9668;
+  --amber: #f59e0b;
+  --amber-dim: rgba(245,158,11,0.08);
+  --red: #ef4444;
+  --red-dim: rgba(239,68,68,0.08);
+  --purple: #8b5cf6;
+  --purple-dim: rgba(139,92,246,0.08);
+  --radius: 6px;
+  --radius-lg: 10px;
 }
 
-html{font-size:13px}
-body{background:var(--bg);color:var(--t);font-family:'Geist Mono',monospace;overflow:hidden;height:100vh}
+html{font-size:15px}
+body{background:var(--bg-0);color:var(--text-2);font-family:'Plus Jakarta Sans',system-ui,sans-serif;overflow:hidden;height:100vh}
 
-/* Grid layout */
-.grid{display:grid;grid-template-columns:1fr 340px;grid-template-rows:56px 1fr 280px;height:100vh;gap:1px;background:var(--bd)}
-.grid>*{background:var(--bg)}
+/* Layout */
+.app{display:grid;grid-template-rows:56px 88px 1fr 260px;height:100vh}
 
-/* Header */
-.hdr{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;padding:0 20px;background:var(--s1)}
-.logo{font-family:'Outfit',sans-serif;font-weight:800;font-size:1.3rem;color:var(--g);letter-spacing:2px;display:flex;align-items:center;gap:10px}
-.logo .dot{width:8px;height:8px;border-radius:50%;background:var(--g);box-shadow:0 0 12px var(--g);animation:pulse 2s infinite}
-@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.5;transform:scale(.8)}}
-.hdr-stats{display:flex;gap:24px;align-items:center}
-.hdr-stat{text-align:center}
-.hdr-stat .val{font-family:'Outfit',sans-serif;font-weight:700;font-size:1.1rem;color:var(--th)}
-.hdr-stat .lbl{font-size:.55rem;letter-spacing:2px;text-transform:uppercase;color:var(--txl)}
-.timer{font-family:'Outfit',sans-serif;font-weight:300;font-size:1.8rem;color:var(--c);letter-spacing:4px;min-width:100px;text-align:right}
+/* ── Header ── */
+.header{
+  background:var(--bg-1);
+  border-bottom:1px solid var(--border);
+  display:flex;align-items:center;justify-content:space-between;
+  padding:0 20px;
+  position:relative;
+}
+.header::after{
+  content:'';position:absolute;bottom:-1px;left:0;right:0;height:1px;
+  background:linear-gradient(90deg,transparent,var(--accent-dim),var(--accent),var(--accent-dim),transparent);
+  opacity:0.6;
+}
+.logo{display:flex;align-items:center;gap:10px}
+.logo-mark{
+  width:32px;height:32px;border-radius:7px;
+  background:linear-gradient(135deg,var(--accent),#6366f1);
+  display:flex;align-items:center;justify-content:center;
+  font-weight:800;font-size:12px;color:#fff;letter-spacing:-0.5px;
+}
+.logo-text{font-weight:800;font-size:1.2rem;color:var(--text-1);letter-spacing:0.5px}
+.logo-sub{
+  font-size:0.7rem;font-weight:500;letter-spacing:2px;text-transform:uppercase;
+  color:var(--text-3);margin-left:10px;
+  padding:4px 10px;border:1px solid var(--border);border-radius:4px;
+}
+.header-right{display:flex;align-items:center;gap:16px}
+.conn{display:flex;align-items:center;gap:7px;font-size:0.7rem;font-weight:600;letter-spacing:1px;text-transform:uppercase}
+.conn-dot{width:7px;height:7px;border-radius:50%;transition:all 0.3s}
+.conn.connected .conn-dot{background:var(--green);box-shadow:0 0 8px var(--green)}
+.conn.connected{color:var(--green)}
+.conn.disconnected .conn-dot{background:var(--red);box-shadow:0 0 6px var(--red)}
+.conn.disconnected{color:var(--red)}
+.timer{
+  font-family:'JetBrains Mono',monospace;font-weight:500;font-size:1.4rem;
+  color:var(--text-3);letter-spacing:3px;min-width:76px;text-align:right;
+  transition:color 0.5s;
+}
+.timer.active{color:var(--text-1)}
 
-/* Activity feed (main left panel) */
-.feed{overflow-y:auto;padding:12px;scrollbar-width:thin;scrollbar-color:var(--bd) var(--bg)}
+/* ── Metrics Bar ── */
+.metrics{
+  display:grid;grid-template-columns:repeat(4,1fr);gap:12px;
+  padding:14px 24px;background:var(--bg-0);
+}
+.metric{
+  background:var(--bg-1);border:1px solid var(--border);border-radius:var(--radius-lg);
+  padding:14px 18px;display:flex;align-items:center;gap:16px;
+  position:relative;overflow:hidden;transition:border-color 0.3s;
+}
+.metric:hover{border-color:var(--border-2)}
+.metric-icon{
+  width:42px;height:42px;border-radius:var(--radius);
+  display:flex;align-items:center;justify-content:center;
+  font-size:16px;flex-shrink:0;
+}
+.metric-icon.tools{background:var(--accent-dim);color:var(--accent)}
+.metric-icon.findings{background:var(--amber-dim);color:var(--amber)}
+.metric-icon.confirmed{background:var(--green-dim);color:var(--green)}
+.metric-icon.errors{background:var(--red-dim);color:var(--red)}
+.metric-data{display:flex;flex-direction:column}
+.metric-val{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:1.8rem;color:var(--text-1);line-height:1;transition:transform 0.2s}
+.metric-val.bump{transform:scale(1.15)}
+.metric-lbl{font-size:0.65rem;font-weight:600;letter-spacing:1.5px;text-transform:uppercase;color:var(--text-3);margin-top:4px}
+
+/* ── Main Content ── */
+.main{display:grid;grid-template-columns:1fr 420px;gap:1px;background:var(--border);overflow:hidden}
+.main>*{background:var(--bg-0)}
+
+/* Activity Feed */
+.feed-panel{display:flex;flex-direction:column;overflow:hidden}
+.panel-header{
+  padding:14px 24px;display:flex;align-items:center;justify-content:space-between;
+  border-bottom:1px solid var(--border);background:var(--bg-1);flex-shrink:0;
+}
+.panel-title{font-weight:700;font-size:0.75rem;letter-spacing:2px;text-transform:uppercase;color:var(--text-3)}
+.panel-count{
+  font-family:'JetBrains Mono',monospace;font-size:0.7rem;font-weight:600;
+  color:var(--text-3);background:var(--bg-3);padding:3px 10px;border-radius:10px;
+}
+.feed{
+  flex:1;overflow-y:auto;padding:8px 12px;
+  scrollbar-width:thin;scrollbar-color:var(--border) transparent;
+}
 .feed::-webkit-scrollbar{width:4px}
-.feed::-webkit-scrollbar-thumb{background:var(--bd);border-radius:2px}
+.feed::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px}
 
-.feed-item{padding:10px 14px;margin-bottom:6px;border-radius:4px;background:var(--s1);border-left:3px solid var(--bd);animation:slideIn .4s ease;position:relative;transition:background .2s}
-.feed-item:hover{background:var(--s2)}
-.feed-item.success{border-left-color:var(--g)}
-.feed-item.error{border-left-color:var(--r)}
-.feed-item.finding{border-left-color:var(--a);background:var(--ag)}
-.feed-item.yara{border-left-color:var(--p)}
+.feed-item{
+  display:grid;grid-template-columns:64px 1fr auto;gap:0 14px;
+  padding:12px 16px;margin-bottom:4px;border-radius:var(--radius);
+  background:transparent;position:relative;
+  transition:background 0.15s;animation:fadeSlide 0.35s ease;
+}
+.feed-item:hover{background:var(--bg-2)}
 
-@keyframes slideIn{from{opacity:0;transform:translateX(-20px)}to{opacity:1;transform:none}}
+@keyframes fadeSlide{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
 
-.feed-time{font-size:.6rem;color:var(--txl);margin-bottom:3px;display:flex;justify-content:space-between}
-.feed-tool{font-family:'Outfit',sans-serif;font-weight:600;font-size:.85rem;color:var(--th);margin-bottom:2px}
-.feed-detail{font-size:.7rem;color:var(--tl);word-break:break-all;max-height:40px;overflow:hidden}
-.feed-dur{font-size:.6rem;color:var(--tl);position:absolute;right:10px;top:10px}
-.feed-rc{display:inline-block;padding:1px 5px;border-radius:2px;font-size:.55rem;font-weight:700;letter-spacing:1px}
-.feed-rc.ok{color:var(--g);background:var(--gg)}
-.feed-rc.err{color:var(--r);background:var(--rg)}
+.feed-ts{
+  font-family:'JetBrains Mono',monospace;font-size:0.7rem;
+  color:var(--text-4);padding-top:2px;
+}
+.feed-body{min-width:0}
+.feed-tool{font-weight:600;font-size:0.9rem;color:var(--text-1);margin-bottom:3px;display:flex;align-items:center;gap:7px}
+.feed-tool .status-dot{width:6px;height:6px;border-radius:50%;flex-shrink:0}
+.feed-tool .status-dot.ok{background:var(--green)}
+.feed-tool .status-dot.err{background:var(--red)}
+.feed-args{
+  font-family:'JetBrains Mono',monospace;font-size:0.72rem;
+  color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.feed-dur{
+  font-family:'JetBrains Mono',monospace;font-size:0.7rem;
+  color:var(--text-4);padding-top:2px;text-align:right;white-space:nowrap;
+}
+.feed-item.finding-event{background:var(--amber-dim);border-left:2px solid var(--amber)}
+.feed-item.finding-event .feed-tool{color:var(--amber)}
+.feed-item.error-event .feed-tool .status-dot{background:var(--red)}
+.feed-item.retry-event{border-left:2px solid var(--purple)}
+.feed-item.retry-event .feed-tool{color:var(--purple)}
 
-/* Findings panel (right) */
-.findings{overflow-y:auto;padding:12px;border-left:1px solid var(--bd);scrollbar-width:thin}
+/* Findings Panel */
+.findings-panel{display:flex;flex-direction:column;overflow:hidden;border-left:1px solid var(--border)}
+.findings{flex:1;overflow-y:auto;padding:8px 12px;scrollbar-width:thin;scrollbar-color:var(--border) transparent}
 .findings::-webkit-scrollbar{width:4px}
-.findings::-webkit-scrollbar-thumb{background:var(--bd)}
-.panel-title{font-family:'Outfit',sans-serif;font-weight:700;font-size:.7rem;letter-spacing:3px;text-transform:uppercase;color:var(--txl);margin-bottom:10px;padding-bottom:6px;border-bottom:1px solid var(--bd)}
+.findings::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px}
 
-.finding-card{background:var(--s1);border:1px solid var(--bd);border-radius:4px;padding:12px;margin-bottom:8px;animation:popIn .5s cubic-bezier(.175,.885,.32,1.275);position:relative;overflow:hidden}
-.finding-card::before{content:'';position:absolute;top:0;left:0;width:100%;height:2px}
-.finding-card.CONFIRMED::before{background:var(--g)}
-.finding-card.INFERRED::before{background:var(--a)}
-.finding-card.UNCERTAIN::before{background:var(--r)}
+.finding-card{
+  background:var(--bg-1);border:1px solid var(--border);border-radius:var(--radius-lg);
+  padding:16px;margin-bottom:10px;position:relative;overflow:hidden;
+  animation:cardPop 0.4s cubic-bezier(0.16,1,0.3,1);
+  transition:border-color 0.2s;
+}
+.finding-card:hover{border-color:var(--border-2)}
+@keyframes cardPop{from{opacity:0;transform:translateY(6px) scale(0.98)}to{opacity:1;transform:none}}
 
-@keyframes popIn{from{opacity:0;transform:scale(.9) translateY(10px)}to{opacity:1;transform:none}}
+.finding-card::before{
+  content:'';position:absolute;top:0;left:0;right:0;height:2px;
+}
+.finding-card.CONFIRMED::before{background:var(--green)}
+.finding-card.INFERRED::before{background:var(--amber)}
+.finding-card.UNCERTAIN::before{background:var(--red)}
 
-.finding-conf{font-size:.5rem;font-weight:700;letter-spacing:2px;text-transform:uppercase;margin-bottom:4px}
-.finding-card.CONFIRMED .finding-conf{color:var(--g)}
-.finding-card.INFERRED .finding-conf{color:var(--a)}
-.finding-card.UNCERTAIN .finding-conf{color:var(--r)}
-.finding-title{font-family:'Outfit',sans-serif;font-weight:600;font-size:.82rem;color:var(--th);margin-bottom:4px;line-height:1.3}
-.finding-obs{font-size:.65rem;color:var(--tl);line-height:1.5;max-height:50px;overflow:hidden}
+.finding-badge{
+  display:inline-flex;align-items:center;gap:4px;
+  font-size:0.6rem;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;
+  padding:3px 9px;border-radius:4px;margin-bottom:8px;
+}
+.finding-card.CONFIRMED .finding-badge{color:var(--green);background:var(--green-dim)}
+.finding-card.INFERRED .finding-badge{color:var(--amber);background:var(--amber-dim)}
+.finding-card.UNCERTAIN .finding-badge{color:var(--red);background:var(--red-dim)}
 
-/* Bottom panels */
-.bottom{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr 1fr;gap:1px;background:var(--bd)}
-.bottom>*{background:var(--bg);padding:12px}
+.finding-title{font-weight:600;font-size:0.9rem;color:var(--text-1);margin-bottom:5px;line-height:1.4}
+.finding-detail{font-size:0.75rem;color:var(--text-3);line-height:1.6;max-height:70px;overflow:hidden}
 
-/* Stats counters */
-.counters{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:8px}
-.counter{background:var(--s1);border-radius:4px;padding:14px;text-align:center;position:relative;overflow:hidden}
-.counter::before{content:'';position:absolute;top:0;left:0;right:0;height:2px}
-.counter:nth-child(1)::before{background:var(--r)}
-.counter:nth-child(2)::before{background:var(--g)}
-.counter:nth-child(3)::before{background:var(--c)}
-.counter:nth-child(4)::before{background:var(--a)}
-.counter .cval{font-family:'Outfit',sans-serif;font-weight:800;font-size:2rem;color:var(--th);line-height:1;transition:all .3s}
-.counter .clbl{font-size:.5rem;letter-spacing:2px;text-transform:uppercase;color:var(--txl);margin-top:4px}
+/* ── Bottom Panels ── */
+.bottom{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--border);border-top:1px solid var(--border)}
+.bottom>*{background:var(--bg-0);padding:12px 20px;overflow:hidden;display:flex;flex-direction:column}
 
-/* MITRE mini-grid */
-.mitre-mini{display:flex;flex-wrap:wrap;gap:4px;overflow-y:auto;align-content:flex-start}
-.mitre-tag{padding:4px 8px;border:1px solid var(--bd);border-radius:3px;font-size:.6rem;color:var(--tl);transition:all .4s;background:var(--s1)}
-.mitre-tag.active{border-color:var(--r);color:var(--r);background:var(--rg);animation:popIn .4s ease}
+/* MITRE ATT&CK */
+.mitre-grid{
+  display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));
+  gap:4px;overflow-y:auto;flex:1;align-content:start;
+  scrollbar-width:thin;scrollbar-color:var(--border) transparent;
+}
+.mitre-group-label{
+  grid-column:1/-1;font-size:0.6rem;font-weight:700;
+  letter-spacing:2px;text-transform:uppercase;color:var(--text-4);
+  padding:6px 0 2px;
+}
+.mitre-group-label:first-child{padding-top:0}
+.mitre-tag{
+  padding:6px 10px;border:1px solid var(--border);border-radius:5px;
+  font-family:'JetBrains Mono',monospace;font-size:0.68rem;color:var(--text-4);
+  background:var(--bg-1);transition:all 0.4s ease;cursor:default;
+  display:flex;flex-direction:column;gap:2px;
+}
+.mitre-tag .tid{font-weight:600}
+.mitre-tag .tname{font-family:'Plus Jakarta Sans',sans-serif;font-size:0.6rem;color:var(--text-4)}
+.mitre-tag.active{
+  border-color:var(--red);background:var(--red-dim);
+  box-shadow:0 0 12px rgba(239,68,68,0.08);
+}
+.mitre-tag.active .tid{color:var(--red)}
+.mitre-tag.active .tname{color:rgba(239,68,68,0.7)}
 
-/* Process chain mini */
-.proc-mini{font-size:.7rem;line-height:2}
-.proc-mini .proc-m{padding:2px 8px;border:1px solid var(--bd);border-radius:3px;display:inline-block;margin:2px;transition:all .4s}
-.proc-mini .proc-m.evil{border-color:var(--r);color:var(--r);background:var(--rg);animation:popIn .4s ease}
-.proc-mini .proc-m.legit{color:var(--tl)}
-.proc-mini .arrow{color:var(--txl);margin:0 2px}
+/* Attack Chain */
+.chain-container{flex:1;display:flex;align-items:center;justify-content:center;gap:0;padding:10px 0}
+.chain-node{
+  display:flex;flex-direction:column;align-items:center;gap:4px;
+  padding:0 2px;flex-shrink:1;min-width:0;
+}
+.chain-circle{
+  width:38px;height:38px;border-radius:50%;border:2px solid var(--border);
+  display:flex;align-items:center;justify-content:center;
+  font-size:9px;font-weight:700;color:var(--text-4);
+  background:var(--bg-1);transition:all 0.5s ease;position:relative;flex-shrink:0;
+}
+.chain-circle svg{width:16px;height:16px;stroke:var(--text-4);fill:none;stroke-width:1.5;transition:stroke 0.5s}
+.chain-label{
+  font-size:0.58rem;font-weight:600;color:var(--text-4);text-align:center;
+  max-width:72px;line-height:1.2;transition:color 0.5s;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.chain-arrow{
+  width:16px;height:2px;background:var(--border);flex-shrink:1;min-width:8px;
+  position:relative;margin-top:-12px;transition:background 0.5s;
+}
+.chain-arrow::after{
+  content:'';position:absolute;right:-1px;top:-3px;
+  border:3px solid transparent;border-left:4px solid var(--border);
+  transition:border-color 0.5s;
+}
+.chain-node.evil .chain-circle{
+  border-color:var(--red);background:var(--red-dim);
+  box-shadow:0 0 16px rgba(239,68,68,0.15);
+}
+.chain-node.evil .chain-circle svg{stroke:var(--red)}
+.chain-node.evil .chain-label{color:var(--red)}
+.chain-node.evil+.chain-arrow,
+.chain-node.evil~.chain-arrow{background:var(--red);opacity:0.4}
+.chain-node.evil+.chain-arrow::after{border-left-color:var(--red);opacity:0.4}
 
-/* Empty state */
-.empty-state{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;color:var(--txl);text-align:center;gap:8px}
-.empty-state .big{font-family:'Outfit',sans-serif;font-size:1.2rem;font-weight:300;color:var(--tl)}
-.empty-state .sub{font-size:.7rem}
-
-/* Connection indicator */
-.conn{display:flex;align-items:center;gap:6px;font-size:.6rem;letter-spacing:1px}
-.conn .cdot{width:6px;height:6px;border-radius:50%}
-.conn.connected .cdot{background:var(--g);box-shadow:0 0 6px var(--g)}
-.conn.connected{color:var(--g)}
-.conn.disconnected .cdot{background:var(--r)}
-.conn.disconnected{color:var(--r)}
+/* Empty State */
+.empty-state{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  height:100%;gap:8px;padding:40px;
+}
+.empty-icon{
+  width:48px;height:48px;border-radius:50%;background:var(--bg-2);
+  display:flex;align-items:center;justify-content:center;margin-bottom:4px;
+}
+.empty-icon svg{width:20px;height:20px;stroke:var(--text-4);fill:none;stroke-width:1.5}
+.empty-title{font-weight:600;font-size:0.9rem;color:var(--text-3)}
+.empty-sub{font-size:0.7rem;color:var(--text-4);text-align:center}
 </style>
 </head>
 <body>
 
-<div class="grid">
+<div class="app">
   <!-- Header -->
-  <div class="hdr">
+  <div class="header">
     <div class="logo">
-      <span class="dot"></span>
-      FIND EVIL!
-      <span style="font-weight:200;font-size:.7rem;color:var(--tl);letter-spacing:4px;margin-left:8px">LIVE INVESTIGATION</span>
+      <div class="logo-mark">FE</div>
+      <span class="logo-text">FIND EVIL</span>
+      <span class="logo-sub">Live Investigation</span>
     </div>
-    <div class="hdr-stats">
-      <div class="hdr-stat"><div class="val" id="stat-tools">0</div><div class="lbl">Tool Calls</div></div>
-      <div class="hdr-stat"><div class="val" id="stat-findings">0</div><div class="lbl">Findings</div></div>
-      <div class="hdr-stat"><div class="val" id="stat-errors">0</div><div class="lbl">Errors</div></div>
-      <div class="conn disconnected" id="conn-status"><span class="cdot"></span><span id="conn-text">DISCONNECTED</span></div>
-    </div>
-    <div class="timer" id="timer">00:00</div>
-  </div>
-
-  <!-- Activity Feed -->
-  <div class="feed" id="feed">
-    <div class="empty-state" id="feed-empty">
-      <div class="big">Waiting for investigation...</div>
-      <div class="sub">Start an investigation in Claude Code to see live activity</div>
+    <div class="header-right">
+      <div class="conn disconnected" id="conn-status">
+        <span class="conn-dot"></span>
+        <span id="conn-text">Disconnected</span>
+      </div>
+      <div class="timer" id="timer">00:00</div>
     </div>
   </div>
 
-  <!-- Findings Panel -->
-  <div class="findings" id="findings-panel">
-    <div class="panel-title">Findings</div>
-    <div id="findings-list"></div>
+  <!-- Metrics -->
+  <div class="metrics">
+    <div class="metric">
+      <div class="metric-icon tools">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+      </div>
+      <div class="metric-data">
+        <div class="metric-val" id="m-tools">0</div>
+        <div class="metric-lbl">Tool Calls</div>
+      </div>
+    </div>
+    <div class="metric">
+      <div class="metric-icon findings">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+      </div>
+      <div class="metric-data">
+        <div class="metric-val" id="m-findings">0</div>
+        <div class="metric-lbl">Findings</div>
+      </div>
+    </div>
+    <div class="metric">
+      <div class="metric-icon confirmed">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="M22 4 12 14.01l-3-3"/></svg>
+      </div>
+      <div class="metric-data">
+        <div class="metric-val" id="m-confirmed">0</div>
+        <div class="metric-lbl">Confirmed</div>
+      </div>
+    </div>
+    <div class="metric">
+      <div class="metric-icon errors">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg>
+      </div>
+      <div class="metric-data">
+        <div class="metric-val" id="m-errors">0</div>
+        <div class="metric-lbl">Errors</div>
+      </div>
+    </div>
   </div>
 
-  <!-- Bottom Panels -->
+  <!-- Main: Feed + Findings -->
+  <div class="main">
+    <div class="feed-panel">
+      <div class="panel-header">
+        <span class="panel-title">Investigation Activity</span>
+        <span class="panel-count" id="feed-count">0 events</span>
+      </div>
+      <div class="feed" id="feed">
+        <div class="empty-state" id="feed-empty">
+          <div class="empty-icon">
+            <svg viewBox="0 0 24 24"><path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z"/><path d="M12 6v6l4 2"/></svg>
+          </div>
+          <div class="empty-title">Waiting for investigation</div>
+          <div class="empty-sub">Start an investigation in Claude Code to see live forensic activity</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="findings-panel">
+      <div class="panel-header">
+        <span class="panel-title">Findings</span>
+        <span class="panel-count" id="findings-count">0 findings</span>
+      </div>
+      <div class="findings" id="findings-list"></div>
+    </div>
+  </div>
+
+  <!-- Bottom: MITRE + Attack Chain -->
   <div class="bottom">
-    <!-- Counters -->
     <div>
-      <div class="panel-title">Investigation Stats</div>
-      <div class="counters">
-        <div class="counter"><div class="cval" id="c-confirmed">0</div><div class="clbl">Confirmed</div></div>
-        <div class="counter"><div class="cval" id="c-inferred">0</div><div class="clbl">Inferred</div></div>
-        <div class="counter"><div class="cval" id="c-tools">0</div><div class="clbl">Tools Run</div></div>
-        <div class="counter"><div class="cval" id="c-duration">0s</div><div class="clbl">Duration</div></div>
+      <div class="panel-header" style="margin:-12px -20px 10px;padding:10px 20px;border-bottom:1px solid var(--border)">
+        <span class="panel-title">MITRE ATT&CK Coverage</span>
+        <span class="panel-count" id="mitre-count">0 / 12</span>
+      </div>
+      <div class="mitre-grid" id="mitre-grid">
+        <div class="mitre-group-label">Execution</div>
+        <div class="mitre-tag" data-id="T1047"><span class="tid">T1047</span><span class="tname">WMI</span></div>
+        <div class="mitre-tag" data-id="T1059"><span class="tid">T1059.001</span><span class="tname">PowerShell</span></div>
+
+        <div class="mitre-group-label">Defense Evasion</div>
+        <div class="mitre-tag" data-id="T1055"><span class="tid">T1055</span><span class="tname">Process Injection</span></div>
+        <div class="mitre-tag" data-id="T1140"><span class="tid">T1140</span><span class="tname">Deobfuscate</span></div>
+
+        <div class="mitre-group-label">Credential Access</div>
+        <div class="mitre-tag" data-id="T1078"><span class="tid">T1078</span><span class="tname">Valid Accounts</span></div>
+
+        <div class="mitre-group-label">Discovery</div>
+        <div class="mitre-tag" data-id="T1087"><span class="tid">T1087</span><span class="tname">Account Discovery</span></div>
+        <div class="mitre-tag" data-id="T1018"><span class="tid">T1018</span><span class="tname">Remote System Disc.</span></div>
+        <div class="mitre-tag" data-id="T1033"><span class="tid">T1033</span><span class="tname">User Discovery</span></div>
+
+        <div class="mitre-group-label">Lateral Movement</div>
+        <div class="mitre-tag" data-id="T1021"><span class="tid">T1021.006</span><span class="tname">WinRM</span></div>
+
+        <div class="mitre-group-label">Command &amp; Control</div>
+        <div class="mitre-tag" data-id="T1071"><span class="tid">T1071.001</span><span class="tname">Web Protocols</span></div>
+
+        <div class="mitre-group-label">Collection</div>
+        <div class="mitre-tag" data-id="T1560"><span class="tid">T1560</span><span class="tname">Archive Data</span></div>
+
+        <div class="mitre-group-label">Impact</div>
+        <div class="mitre-tag" data-id="T1485"><span class="tid">T1485</span><span class="tname">Data Destruction</span></div>
       </div>
     </div>
 
-    <!-- MITRE -->
     <div>
-      <div class="panel-title">MITRE ATT&CK Detection</div>
-      <div class="mitre-mini" id="mitre-grid">
-        <div class="mitre-tag" data-id="T1047">T1047 WMI</div>
-        <div class="mitre-tag" data-id="T1059">T1059.001 PowerShell</div>
-        <div class="mitre-tag" data-id="T1078">T1078 Valid Accounts</div>
-        <div class="mitre-tag" data-id="T1055">T1055 Process Injection</div>
-        <div class="mitre-tag" data-id="T1140">T1140 Deobfuscate</div>
-        <div class="mitre-tag" data-id="T1087">T1087 Account Discovery</div>
-        <div class="mitre-tag" data-id="T1018">T1018 Remote System Discovery</div>
-        <div class="mitre-tag" data-id="T1033">T1033 User Discovery</div>
-        <div class="mitre-tag" data-id="T1021">T1021.006 WinRM</div>
-        <div class="mitre-tag" data-id="T1560">T1560 Archive</div>
-        <div class="mitre-tag" data-id="T1485">T1485 Data Destruction</div>
-        <div class="mitre-tag" data-id="T1071">T1071.001 HTTP C2</div>
+      <div class="panel-header" style="margin:-12px -20px 10px;padding:10px 20px;border-bottom:1px solid var(--border)">
+        <span class="panel-title">Attack Process Chain</span>
       </div>
-    </div>
-
-    <!-- Process Chain -->
-    <div>
-      <div class="panel-title">Attack Process Chain</div>
-      <div class="proc-mini" id="proc-chain">
-        <span class="proc-m legit">System</span>
-        <span class="arrow">&rarr;</span>
-        <span class="proc-m legit">services.exe</span>
-        <span class="arrow">&rarr;</span>
-        <span class="proc-m legit">svchost.exe</span>
-        <span class="arrow">&rarr;</span>
-        <span class="proc-m" id="p-wmiprvse">WmiPrvSE.exe</span>
-        <span class="arrow">&rarr;</span>
-        <span class="proc-m" id="p-ps4072">powershell (4072)</span>
-        <span class="arrow">&rarr;</span>
-        <span class="proc-m" id="p-ps3164">powershell (3164) 32-bit</span>
-        <span class="arrow">&rarr;</span>
-        <span class="proc-m" id="p-rundll">rundll32.exe x25</span>
+      <div class="chain-container" id="proc-chain">
+        <div class="chain-node" id="n-system">
+          <div class="chain-circle"><svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></div>
+          <div class="chain-label">System</div>
+        </div>
+        <div class="chain-arrow"></div>
+        <div class="chain-node" id="n-services">
+          <div class="chain-circle"><svg viewBox="0 0 24 24"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg></div>
+          <div class="chain-label">services.exe</div>
+        </div>
+        <div class="chain-arrow"></div>
+        <div class="chain-node" id="n-svchost">
+          <div class="chain-circle"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg></div>
+          <div class="chain-label">svchost.exe</div>
+        </div>
+        <div class="chain-arrow"></div>
+        <div class="chain-node" id="n-wmiprvse">
+          <div class="chain-circle"><svg viewBox="0 0 24 24"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></svg></div>
+          <div class="chain-label">WmiPrvSE</div>
+        </div>
+        <div class="chain-arrow"></div>
+        <div class="chain-node" id="n-ps4072">
+          <div class="chain-circle"><svg viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></div>
+          <div class="chain-label">powershell 4072</div>
+        </div>
+        <div class="chain-arrow"></div>
+        <div class="chain-node" id="n-ps3164">
+          <div class="chain-circle"><svg viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></div>
+          <div class="chain-label">powershell 3164 (32-bit)</div>
+        </div>
+        <div class="chain-arrow"></div>
+        <div class="chain-node" id="n-rundll">
+          <div class="chain-circle"><svg viewBox="0 0 24 24"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg></div>
+          <div class="chain-label">rundll32 x25</div>
+        </div>
       </div>
     </div>
   </div>
@@ -229,6 +456,7 @@ const state = {
   inferred: 0,
   startTime: null,
   ws: null,
+  mitreActive: 0,
 };
 
 function connect() {
@@ -237,40 +465,28 @@ function connect() {
 
   ws.onopen = () => {
     document.getElementById('conn-status').className = 'conn connected';
-    document.getElementById('conn-text').textContent = 'CONNECTED';
-    console.log('[LIVE] Connected');
+    document.getElementById('conn-text').textContent = 'Connected';
   };
-
   ws.onclose = () => {
     document.getElementById('conn-status').className = 'conn disconnected';
-    document.getElementById('conn-text').textContent = 'DISCONNECTED';
+    document.getElementById('conn-text').textContent = 'Disconnected';
     setTimeout(connect, 2000);
   };
-
-  ws.onerror = () => {
-    setTimeout(connect, 3000);
-  };
-
-  ws.onmessage = (e) => {
-    const event = JSON.parse(e.data);
-    handleEvent(event);
-  };
+  ws.onerror = () => setTimeout(connect, 3000);
+  ws.onmessage = (e) => handleEvent(JSON.parse(e.data));
 }
 
 function handleEvent(event) {
-  if (!state.startTime) state.startTime = Date.now();
-
-  // Hide empty state
+  if (!state.startTime) {
+    state.startTime = Date.now();
+    document.getElementById('timer').classList.add('active');
+  }
   const empty = document.getElementById('feed-empty');
   if (empty) empty.style.display = 'none';
 
-  if (event.type === 'tool_call') {
-    addToolCall(event);
-  } else if (event.type === 'finding') {
-    addFinding(event);
-  }
-
-  updateStats();
+  if (event.type === 'tool_call') addToolCall(event);
+  else if (event.type === 'finding') addFinding(event);
+  updateMetrics();
 }
 
 function addToolCall(event) {
@@ -279,26 +495,24 @@ function addToolCall(event) {
 
   const feed = document.getElementById('feed');
   const item = document.createElement('div');
-  const cls = event.success ? 'success' : 'error';
-  item.className = `feed-item ${cls}`;
+  const cls = event.success ? '' : ' error-event';
+  item.className = 'feed-item' + cls;
 
-  const rcCls = event.success ? 'ok' : 'err';
-  const rcText = event.success ? 'OK' : `ERR:${event.return_code}`;
+  const ts = new Date(event.timestamp).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  const dotCls = event.success ? 'ok' : 'err';
+  const dur = event.duration_ms > 0 ? (event.duration_ms/1000).toFixed(1) + 's' : '';
 
   item.innerHTML = `
-    <div class="feed-time">
-      <span>${new Date(event.timestamp).toLocaleTimeString()}</span>
-      <span class="feed-rc ${rcCls}">${rcText}</span>
+    <div class="feed-ts">${ts}</div>
+    <div class="feed-body">
+      <div class="feed-tool"><span class="status-dot ${dotCls}"></span>${esc(event.tool)}</div>
+      <div class="feed-args">${esc(event.args || '')}</div>
     </div>
-    <div class="feed-tool">${escHtml(event.tool)}</div>
-    <div class="feed-detail">${escHtml(event.args)}</div>
-    <div class="feed-dur">${event.duration_ms > 0 ? event.duration_ms.toFixed(0) + 'ms' : ''}</div>
+    <div class="feed-dur">${dur}</div>
   `;
-
   feed.appendChild(item);
   feed.scrollTop = feed.scrollHeight;
 
-  // Light up process chain nodes based on tool output
   checkProcessChain(event);
   checkMitre(event);
 }
@@ -306,107 +520,102 @@ function addToolCall(event) {
 function addFinding(event) {
   state.findings++;
   if (event.confidence === 'CONFIRMED') state.confirmed++;
-  if (event.confidence === 'INFERRED') state.inferred++;
+  else if (event.confidence === 'INFERRED') state.inferred++;
 
-  // Add to findings panel
+  // Finding card
   const list = document.getElementById('findings-list');
   const card = document.createElement('div');
-  card.className = `finding-card ${event.confidence}`;
+  card.className = 'finding-card ' + (event.confidence || 'INFERRED');
   card.innerHTML = `
-    <div class="finding-conf">${event.confidence}</div>
-    <div class="finding-title">${escHtml(event.title)}</div>
-    <div class="finding-obs">${escHtml(event.observation || event.interpretation || '')}</div>
+    <div class="finding-badge">${event.confidence || 'INFERRED'}</div>
+    <div class="finding-title">${esc(event.title)}</div>
+    <div class="finding-detail">${esc(event.observation || event.interpretation || '')}</div>
   `;
   list.insertBefore(card, list.firstChild);
 
-  // Also add to feed
+  // Feed entry
   const feed = document.getElementById('feed');
   const item = document.createElement('div');
-  item.className = 'feed-item finding';
+  item.className = 'feed-item finding-event';
+  const ts = new Date(event.timestamp).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'});
   item.innerHTML = `
-    <div class="feed-time"><span>${new Date(event.timestamp).toLocaleTimeString()}</span><span class="feed-rc" style="color:var(--a);background:var(--ag)">FINDING</span></div>
-    <div class="feed-tool" style="color:var(--a)">${escHtml(event.title)}</div>
-    <div class="feed-detail">${escHtml(event.interpretation || '')}</div>
+    <div class="feed-ts">${ts}</div>
+    <div class="feed-body">
+      <div class="feed-tool">${esc(event.title)}</div>
+      <div class="feed-args">${esc(event.interpretation || '')}</div>
+    </div>
+    <div class="feed-dur" style="color:var(--amber)">FINDING</div>
   `;
   feed.appendChild(item);
   feed.scrollTop = feed.scrollHeight;
 }
 
 function checkProcessChain(event) {
-  const t = (event.tool + ' ' + event.args).toLowerCase();
-  if (t.includes('wmiprvse') || t.includes('wmi')) {
-    document.getElementById('p-wmiprvse')?.classList.add('evil');
-  }
-  if (t.includes('4072') || t.includes('powershell')) {
-    document.getElementById('p-ps4072')?.classList.add('evil');
-  }
-  if (t.includes('3164') || t.includes('32-bit') || t.includes('runas32') || t.includes('meterpreter')) {
-    document.getElementById('p-ps3164')?.classList.add('evil');
-  }
-  if (t.includes('rundll32')) {
-    document.getElementById('p-rundll')?.classList.add('evil');
-  }
+  const t = ((event.tool || '') + ' ' + (event.args || '')).toLowerCase();
+  if (t.includes('wmiprvse') || t.includes('wmi')) mark('n-wmiprvse');
+  if (t.includes('4072') || t.includes('powershell')) mark('n-ps4072');
+  if (t.includes('3164') || t.includes('32-bit') || t.includes('runas32') || t.includes('meterpreter')) mark('n-ps3164');
+  if (t.includes('rundll32')) mark('n-rundll');
+}
+function mark(id) {
+  const el = document.getElementById(id);
+  if (el && !el.classList.contains('evil')) el.classList.add('evil');
 }
 
 function checkMitre(event) {
-  const t = (event.tool + ' ' + event.args).toLowerCase();
-  const mappings = {
-    'T1047': ['wmi', 'wmiprvse'],
-    'T1059': ['powershell', 'encodedcommand', '-nop'],
-    'T1078': ['password', 'spsql', 'credential'],
-    'T1055': ['rundll32', 'inject', 'malfind'],
-    'T1140': ['decode', 'base64', 'encoded'],
-    'T1087': ['get-netuser', 'account', 'userenumer'],
-    'T1018': ['get-netcomputer', 'netscan'],
-    'T1033': ['userhunter', 'whoami'],
-    'T1021': ['winrm', 'wsmprovhost', 'enter-pssession'],
-    'T1560': ['rar', 'archive', 'compress'],
-    'T1485': ['del ', 'delete', 'destruction'],
-    'T1071': ['squirreldirectory', '8080', 'http', 'c2'],
+  const t = ((event.tool || '') + ' ' + (event.args || '')).toLowerCase();
+  const map = {
+    T1047: ['wmi','wmiprvse'], T1059: ['powershell','encodedcommand','-nop'],
+    T1078: ['password','spsql','credential'], T1055: ['rundll32','inject','malfind'],
+    T1140: ['decode','base64','encoded'], T1087: ['get-netuser','account','userenumer'],
+    T1018: ['get-netcomputer','netscan'], T1033: ['userhunter','whoami'],
+    T1021: ['winrm','wsmprovhost','enter-pssession'],
+    T1560: ['rar','archive','compress'], T1485: ['del ','delete','destruction'],
+    T1071: ['squirreldirectory','8080','http','c2'],
   };
-
-  for (const [id, keywords] of Object.entries(mappings)) {
-    if (keywords.some(k => t.includes(k))) {
+  for (const [id, kw] of Object.entries(map)) {
+    if (kw.some(k => t.includes(k))) {
       const el = document.querySelector(`.mitre-tag[data-id="${id}"]`);
       if (el && !el.classList.contains('active')) {
         el.classList.add('active');
+        state.mitreActive++;
+        document.getElementById('mitre-count').textContent = state.mitreActive + ' / 12';
       }
     }
   }
 }
 
-function updateStats() {
-  document.getElementById('stat-tools').textContent = state.toolCalls;
-  document.getElementById('stat-findings').textContent = state.findings;
-  document.getElementById('stat-errors').textContent = state.errors;
-  document.getElementById('c-confirmed').textContent = state.confirmed;
-  document.getElementById('c-inferred').textContent = state.inferred;
-  document.getElementById('c-tools').textContent = state.toolCalls;
-
-  if (state.startTime) {
-    const elapsed = Math.floor((Date.now() - state.startTime) / 1000);
-    document.getElementById('c-duration').textContent = elapsed + 's';
-  }
+function updateMetrics() {
+  bump('m-tools', state.toolCalls);
+  bump('m-findings', state.findings);
+  bump('m-confirmed', state.confirmed);
+  bump('m-errors', state.errors);
+  document.getElementById('feed-count').textContent = state.toolCalls + ' events';
+  document.getElementById('findings-count').textContent = state.findings + ' findings';
+}
+function bump(id, val) {
+  const el = document.getElementById(id);
+  el.textContent = val;
+  el.classList.add('bump');
+  setTimeout(() => el.classList.remove('bump'), 200);
 }
 
 // Timer
 setInterval(() => {
   if (state.startTime) {
-    const elapsed = Math.floor((Date.now() - state.startTime) / 1000);
-    const m = String(Math.floor(elapsed / 60)).padStart(2, '0');
-    const s = String(elapsed % 60).padStart(2, '0');
-    document.getElementById('timer').textContent = `${m}:${s}`;
+    const s = Math.floor((Date.now() - state.startTime) / 1000);
+    const m = String(Math.floor(s / 60)).padStart(2, '0');
+    const ss = String(s % 60).padStart(2, '0');
+    document.getElementById('timer').textContent = m + ':' + ss;
   }
 }, 1000);
 
-function escHtml(s) {
+function esc(s) {
   if (!s) return '';
   return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 
-// Connect on load
 connect();
 </script>
-
 </body>
 </html>

@@ -52,23 +52,24 @@ Build autonomous AI agents for incident response on the SANS SIFT Workstation. A
 
 We're combining approaches 1 + 2: Custom MCP server wrapping SIFT tools + Claude Code agents.
 
-## Submission Requirements (All 8 Mandatory)
-1. Public GitHub repo (MIT or Apache 2.0)
-2. Demo video (5 min max) — live terminal, show self-correction
-3. Architecture diagram — security boundaries, prompt vs architectural guardrails
-4. Project description on DevPost
-5. Dataset documentation — test data source, reproducibility
-6. Accuracy report — false positives, hallucinations, evidence integrity, spoliation testing
-7. Setup/deployment instructions
-8. Structured execution logs — tool sequences + timestamps
+## Submission Requirements (All 9 Mandatory)
+1. Working project — must demonstrate self-correction, accuracy validation, analytical reasoning
+2. Public GitHub repo (MIT or Apache 2.0) with complete README
+3. Access for judging — live deployment URL OR step-by-step local execution instructions
+4. Text description on DevPost — what it does, how built, challenges, learnings, next steps
+5. Demo video (5 min max) — live terminal with audio narration, show self-correction (YouTube/Vimeo)
+6. Architecture diagram — security boundaries, prompt vs architectural guardrails distinguished
+7. Dataset documentation — test data source, findings summary, reproducibility
+8. Accuracy report — false positives, hallucinations, evidence integrity, spoliation testing
+9. Structured execution logs — tool sequences + timestamps + token usage, finding→tool traceability
 
-## Judging Criteria (Ranked)
-1. Autonomous execution quality (tiebreaker) — self-correction
-2. IR accuracy — hallucination detection, confirmed vs inferred
-3. Breadth & depth of analysis — depth > shallow
-4. Constraint implementation — architectural > prompt-based guardrails
+## Judging Criteria (Equally Weighted — order is tiebreaker priority)
+1. Autonomous execution quality (first tiebreaker) — real-time reasoning, failure handling, self-correction
+2. IR accuracy — correctness, hallucination detection/flagging, confirmed vs inferred distinction
+3. Breadth & depth of analysis — depth on fewer types preferred over shallow breadth
+4. Constraint implementation — architectural > prompt-based guardrails; bypass testing required
 5. Audit trail quality — finding → tool execution traceability
-6. Usability & documentation
+6. Usability & documentation — deployment ease, practitioners can build upon it
 
 ## Key Tools / Dependencies
 - **SIFT Workstation**: `curl -fsSL https://raw.githubusercontent.com/teamdfir/protocol-sift/main/install.sh | bash`

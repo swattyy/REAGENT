@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Wrench, Search, ShieldCheck, XCircle, Wifi } from 'lucide-react'
+import { Wrench, Search, ShieldCheck, XCircle, Wifi, WifiOff, ChevronRight } from 'lucide-react'
 
 interface ToolCallEvent {
   type: 'tool_call'
@@ -40,14 +40,13 @@ const MITRE_TECHNIQUES = [
   { id: 'T1485', name: 'Data Destruction', tactic: 'Impact', keywords: ['del ', 'delete', 'destruction'] },
 ]
 
-const CHAIN_NODES = [
-  { id: 'system', label: 'System' },
-  { id: 'services', label: 'services.exe' },
-  { id: 'svchost', label: 'svchost.exe' },
-  { id: 'wmiprvse', label: 'WmiPrvSE', keywords: ['wmi', 'wmiprvse'] },
-  { id: 'ps4072', label: 'PS 4072', keywords: ['4072', 'powershell'] },
-  { id: 'ps3164', label: 'PS 3164 (32-bit)', keywords: ['3164', 'runas32', 'meterpreter'] },
-  { id: 'rundll', label: 'rundll32 x25', keywords: ['rundll32'] },
+const CHAIN_STEPS = [
+  { id: 'wmi', label: 'WMI Exec', keywords: ['wmi', 'wmiprvse'] },
+  { id: 'ps', label: 'PS Stager', keywords: ['4072', 'powershell', 'encodedcommand'] },
+  { id: 'c2', label: 'Meterpreter C2', keywords: ['squirreldirectory', '8080', 'meterpreter'] },
+  { id: 'recon', label: 'Domain Recon', keywords: ['powerview', 'get-netuser', 'userhunter'] },
+  { id: 'lateral', label: 'Lateral Mvmt', keywords: ['wmic /node', 'winrm', 'lateral'] },
+  { id: 'destroy', label: 'Data Destruction', keywords: ['del /f', 'vssadmin', 'destruction'] },
 ]
 
 // SRL-2018 completed investigation — pre-seeded so hosted dashboard shows real results
@@ -89,8 +88,8 @@ export function LiveDashboard() {
   const [activeMitre, setActiveMitre] = useState<Set<string>>(new Set([
     'T1047', 'T1059.001', 'T1055', 'T1140', 'T1078', 'T1087', 'T1018', 'T1033', 'T1021.006', 'T1071.001', 'T1485'
   ]))
-  const [evilNodes, setEvilNodes] = useState<Set<string>>(new Set([
-    'wmiprvse', 'ps4072', 'ps3164', 'rundll'
+  const [activeChain, setActiveChain] = useState<Set<string>>(new Set([
+    'wmi', 'ps', 'c2', 'recon', 'lateral', 'destroy'
   ]))
   const feedRef = useRef<HTMLDivElement>(null)
   const wsRef = useRef<WebSocket | null>(null)
@@ -113,10 +112,10 @@ export function LiveDashboard() {
 
   const checkChain = useCallback((text: string) => {
     const t = text.toLowerCase()
-    setEvilNodes(prev => {
+    setActiveChain(prev => {
       const next = new Set(prev)
-      for (const node of CHAIN_NODES) {
-        if (node.keywords?.some(k => t.includes(k))) next.add(node.id)
+      for (const step of CHAIN_STEPS) {
+        if (step.keywords.some(k => t.includes(k))) next.add(step.id)
       }
       return next
     })
@@ -156,35 +155,44 @@ export function LiveDashboard() {
   }, [events])
 
   return (
-    <div className="grid h-[calc(100vh-48px)] gap-2 p-3 min-w-0" style={{ gridTemplateRows: 'auto auto 1fr 160px', gridTemplateColumns: '1fr 320px' }}>
-      {/* Metrics */}
-      <div className="col-span-2 grid grid-cols-4 gap-3">
-        <MetricCard icon={<Wrench className="h-5 w-5" />} value={toolCalls} label="Tool Calls" color="text-blue-400 bg-blue-400/10" />
-        <MetricCard icon={<Search className="h-5 w-5" />} value={findings} label="Findings" color="text-amber-400 bg-amber-400/10" />
-        <MetricCard icon={<ShieldCheck className="h-5 w-5" />} value={confirmed} label="Confirmed" color="text-emerald-400 bg-emerald-400/10" />
-        <MetricCard icon={<XCircle className="h-5 w-5" />} value={errors} label="Errors" color="text-red-400 bg-red-400/10" />
+    <div className="flex flex-col h-[calc(100vh-48px)] gap-4 p-5 min-w-0">
+      {/* Metrics row */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 shrink-0">
+        <MetricCard icon={<Wrench className="h-4.5 w-4.5" />} value={toolCalls} label="Tool Calls" color="blue" />
+        <MetricCard icon={<Search className="h-4.5 w-4.5" />} value={findings} label="Findings" color="amber" />
+        <MetricCard icon={<ShieldCheck className="h-4.5 w-4.5" />} value={confirmed} label="Confirmed" color="emerald" />
+        <MetricCard icon={<XCircle className="h-4.5 w-4.5" />} value={errors} label="Errors" color="red" />
       </div>
 
-      {/* Connection + Timer bar */}
-      <div className="col-span-2 flex items-center justify-between">
-        <Badge variant={connected ? 'default' : 'secondary'} className={`gap-1.5 text-xs ${!connected ? 'text-emerald-400 border-emerald-500/30 bg-emerald-500/10' : ''}`}>
-          {connected ? <Wifi className="h-3 w-3" /> : <ShieldCheck className="h-3 w-3" />}
-          {connected ? 'Live' : 'SRL-2018 — Investigation Complete'}
+      {/* Status bar */}
+      <div className="flex items-center justify-between shrink-0">
+        <Badge
+          variant="outline"
+          className={`gap-1.5 text-xs font-medium ${
+            connected
+              ? 'text-emerald-400 border-emerald-500/40 bg-emerald-500/10 shadow-sm shadow-emerald-500/10'
+              : 'text-muted-foreground border-border bg-secondary/50'
+          }`}
+        >
+          {connected ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
+          {connected ? 'Live — Receiving Events' : 'SRL-2018 — Investigation Complete'}
         </Badge>
-        <span className="font-mono text-lg tracking-widest text-muted-foreground">{elapsed}</span>
+        <span className="font-mono text-base font-medium tracking-[0.2em] text-muted-foreground tabular-nums">{elapsed}</span>
       </div>
 
-      {/* Activity Feed */}
-      <Card className="flex flex-col min-h-0">
+      {/* Main content: feed + findings */}
+      <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-4 flex-1 min-h-0">
+        {/* Activity Feed */}
+        <Card className="flex flex-col min-h-0">
           <CardHeader className="flex-row items-center justify-between space-y-0 py-3 px-4 shrink-0">
-            <CardTitle className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+            <CardTitle className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
               Investigation Activity
             </CardTitle>
-            <Badge variant="secondary" className="text-xs">{toolCalls} events</Badge>
+            <Badge variant="secondary" className="text-[10px] font-mono">{toolCalls} events</Badge>
           </CardHeader>
           <div className="flex-1 overflow-hidden">
             <ScrollArea className="h-full">
-              <div className="px-4 pb-4 space-y-1">
+              <div className="px-4 pb-4 space-y-0.5">
                 {events.map((event, i) => (
                   <FeedItem key={i} event={event} />
                 ))}
@@ -193,33 +201,36 @@ export function LiveDashboard() {
           </div>
         </Card>
 
-      {/* Findings */}
-      <Card className="flex flex-col min-h-0">
-        <CardHeader className="flex-row items-center justify-between space-y-0 py-3 px-4 shrink-0">
-          <CardTitle className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
-            Findings
-          </CardTitle>
-          <Badge variant="secondary" className="text-xs">{findings}</Badge>
-        </CardHeader>
-        <div className="flex-1 overflow-hidden">
-        <ScrollArea className="h-full">
-          <div className="px-4 pb-4 space-y-2">
-            {events.filter(e => e.type === 'finding').reverse().map((event, i) => (
-              <FindingCard key={i} event={event as FindingEvent} />
-            ))}
+        {/* Findings */}
+        <Card className="flex flex-col min-h-0">
+          <CardHeader className="flex-row items-center justify-between space-y-0 py-3 px-4 shrink-0">
+            <CardTitle className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+              Findings
+            </CardTitle>
+            <Badge variant="secondary" className="text-[10px] font-mono">{findings}</Badge>
+          </CardHeader>
+          <div className="flex-1 overflow-hidden">
+            <ScrollArea className="h-full">
+              <div className="px-4 pb-4 space-y-2">
+                {events.filter(e => e.type === 'finding').reverse().map((event, i) => (
+                  <FindingCard key={i} event={event as FindingEvent} />
+                ))}
+              </div>
+            </ScrollArea>
           </div>
-        </ScrollArea>
-        </div>
-      </Card>
+        </Card>
+      </div>
 
-      {/* Bottom: MITRE + Chain */}
+      {/* Bottom panels: MITRE + Attack Chain */}
+      <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-4 shrink-0">
+        {/* MITRE Coverage */}
         <Card>
-          <CardHeader className="py-2 px-4">
+          <CardHeader className="py-2.5 px-4">
             <div className="flex items-center justify-between">
-              <CardTitle className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+              <CardTitle className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
                 MITRE ATT&CK Coverage
               </CardTitle>
-              <Badge variant="secondary" className="text-xs">{activeMitre.size} / {MITRE_TECHNIQUES.length}</Badge>
+              <Badge variant="secondary" className="text-[10px] font-mono">{activeMitre.size} / {MITRE_TECHNIQUES.length}</Badge>
             </div>
           </CardHeader>
           <CardContent className="px-4 pb-3">
@@ -229,7 +240,7 @@ export function LiveDashboard() {
                   key={tech.id}
                   variant={activeMitre.has(tech.id) ? 'destructive' : 'outline'}
                   className={`font-mono text-[10px] transition-all duration-500 ${
-                    activeMitre.has(tech.id) ? 'shadow-sm shadow-red-500/20' : 'opacity-40'
+                    activeMitre.has(tech.id) ? 'shadow-sm shadow-red-500/20' : 'opacity-30'
                   }`}
                 >
                   {tech.id}
@@ -239,51 +250,52 @@ export function LiveDashboard() {
           </CardContent>
         </Card>
 
+        {/* Attack Chain — horizontal flow */}
         <Card>
-          <CardHeader className="py-2 px-4">
-            <CardTitle className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
-              Attack Process Chain
+          <CardHeader className="py-2.5 px-4">
+            <CardTitle className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+              Attack Chain
             </CardTitle>
           </CardHeader>
-          <CardContent className="px-3 pb-3 space-y-1">
-            {[CHAIN_NODES.slice(0, 4), CHAIN_NODES.slice(4)].map((row, rowIdx) => (
-              <div key={rowIdx} className="flex items-center justify-center gap-1">
-                {row.map((node, i) => (
-                  <div key={node.id} className="flex items-center gap-1">
-                    <div className={`flex flex-col items-center gap-0.5 transition-all duration-500 ${evilNodes.has(node.id) ? '' : 'opacity-30'}`}>
-                      <div className={`flex h-8 w-8 items-center justify-center rounded-full border-2 text-[8px] font-bold transition-all duration-500 ${
-                        evilNodes.has(node.id)
-                          ? 'border-red-500 bg-red-500/10 text-red-400 shadow-md shadow-red-500/20'
-                          : 'border-border bg-card text-muted-foreground'
-                      }`}>
-                        {node.label.charAt(0)}
-                      </div>
-                      <span className={`text-[8px] font-medium leading-tight text-center w-12 truncate ${evilNodes.has(node.id) ? 'text-red-400' : 'text-muted-foreground'}`}>
-                        {node.label}
-                      </span>
-                    </div>
-                    {i < row.length - 1 && <div className="mb-3 h-px w-3 bg-border shrink-0" />}
+          <CardContent className="px-4 pb-3">
+            <div className="flex items-center gap-1 overflow-x-auto">
+              {CHAIN_STEPS.map((step, i) => (
+                <div key={step.id} className="flex items-center gap-1 shrink-0">
+                  {i > 0 && <ChevronRight className="h-3 w-3 text-border shrink-0" />}
+                  <div className={`px-2.5 py-1.5 rounded-lg border text-[10px] font-semibold leading-none transition-all duration-500 ${
+                    activeChain.has(step.id)
+                      ? 'border-red-500/30 bg-red-500/8 text-red-400 shadow-[0_0_16px_oklch(0.63_0.2_25/0.15)]'
+                      : 'border-border bg-secondary/20 text-muted-foreground opacity-30'
+                  }`}>
+                    {step.label}
                   </div>
-                ))}
-              </div>
-            ))}
+                </div>
+              ))}
+            </div>
           </CardContent>
         </Card>
+      </div>
     </div>
   )
 }
 
-function MetricCard({ icon, value, label, color }: { icon: React.ReactNode; value: number; label: string; color: string }) {
-  const [iconColor, bgColor] = color.split(' ')
+function MetricCard({ icon, value, label, color }: { icon: React.ReactNode; value: number; label: string; color: 'blue' | 'amber' | 'emerald' | 'red' }) {
+  const styles = {
+    blue: { icon: 'text-cyan-400 bg-cyan-500/10', glow: 'group-hover:shadow-[0_0_24px_oklch(0.72_0.15_195/0.12)]' },
+    amber: { icon: 'text-amber-400 bg-amber-500/10', glow: 'group-hover:shadow-[0_0_24px_oklch(0.75_0.15_85/0.12)]' },
+    emerald: { icon: 'text-emerald-400 bg-emerald-500/10', glow: 'group-hover:shadow-[0_0_24px_oklch(0.7_0.17_160/0.12)]' },
+    red: { icon: 'text-red-400 bg-red-500/10', glow: 'group-hover:shadow-[0_0_24px_oklch(0.63_0.2_25/0.12)]' },
+  }
+  const s = styles[color]
   return (
-    <Card>
-      <CardContent className="flex items-center gap-4 p-4">
-        <div className={`flex h-11 w-11 items-center justify-center rounded-lg ${bgColor} ${iconColor}`}>
+    <Card className={`group transition-all duration-300 ${s.glow}`}>
+      <CardContent className="flex items-center gap-4 p-5">
+        <div className={`flex h-11 w-11 items-center justify-center rounded-xl ${s.icon} transition-transform duration-300 group-hover:scale-105`}>
           {icon}
         </div>
         <div>
-          <div className="font-mono text-2xl font-bold text-foreground">{value}</div>
-          <div className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">{label}</div>
+          <div className="font-mono text-[28px] font-bold text-foreground tabular-nums leading-none">{value}</div>
+          <div className="text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground mt-1">{label}</div>
         </div>
       </CardContent>
     </Card>
@@ -296,28 +308,28 @@ function FeedItem({ event }: { event: InvestigationEvent }) {
   if (event.type === 'finding') {
     return (
       <div className="flex items-start gap-3 rounded-md border border-amber-500/20 bg-amber-500/5 p-3 animate-in slide-in-from-bottom-2">
-        <span className="font-mono text-[11px] text-muted-foreground pt-0.5">{ts}</span>
+        <span className="font-mono text-[11px] text-muted-foreground pt-0.5 shrink-0">{ts}</span>
         <div className="min-w-0 flex-1">
           <div className="text-sm font-semibold text-amber-400">{event.title}</div>
           <div className="text-xs text-muted-foreground truncate">{event.interpretation}</div>
         </div>
-        <Badge variant="outline" className="text-amber-400 border-amber-400/30 text-[10px]">FINDING</Badge>
+        <Badge variant="outline" className="text-amber-400 border-amber-400/30 bg-amber-500/5 text-[10px] shrink-0">FINDING</Badge>
       </div>
     )
   }
 
   return (
-    <div className="flex items-start gap-3 rounded-md p-2.5 hover:bg-secondary/50 animate-in slide-in-from-bottom-2">
-      <span className="font-mono text-[11px] text-muted-foreground pt-0.5">{ts}</span>
+    <div className="flex items-start gap-3 rounded-md p-2.5 hover:bg-secondary/40 animate-in slide-in-from-bottom-2 transition-colors">
+      <span className="font-mono text-[11px] text-muted-foreground pt-0.5 shrink-0">{ts}</span>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
-          <div className={`h-1.5 w-1.5 rounded-full ${event.success ? 'bg-emerald-400' : 'bg-red-400'}`} />
+          <div className={`h-1.5 w-1.5 rounded-full shrink-0 ${event.success ? 'bg-emerald-400' : 'bg-red-400'}`} />
           <span className="text-sm font-semibold text-foreground">{event.tool}</span>
         </div>
         <div className="font-mono text-xs text-muted-foreground truncate">{event.args}</div>
       </div>
       {event.duration_ms > 0 && (
-        <span className="font-mono text-[11px] text-muted-foreground whitespace-nowrap">
+        <span className="font-mono text-[11px] text-muted-foreground whitespace-nowrap shrink-0 tabular-nums">
           {(event.duration_ms / 1000).toFixed(1)}s
         </span>
       )}
@@ -327,18 +339,18 @@ function FeedItem({ event }: { event: InvestigationEvent }) {
 
 function FindingCard({ event }: { event: FindingEvent }) {
   const colorMap = {
-    CONFIRMED: 'border-emerald-500/30 bg-emerald-500/5',
-    INFERRED: 'border-amber-500/30 bg-amber-500/5',
-    UNCERTAIN: 'border-red-500/30 bg-red-500/5',
+    CONFIRMED: 'border-emerald-500/20 bg-emerald-500/5 hover:shadow-[0_0_20px_oklch(0.7_0.17_160/0.1)]',
+    INFERRED: 'border-amber-500/20 bg-amber-500/5 hover:shadow-[0_0_20px_oklch(0.75_0.15_85/0.1)]',
+    UNCERTAIN: 'border-red-500/20 bg-red-500/5 hover:shadow-[0_0_20px_oklch(0.63_0.2_25/0.1)]',
   }
   const badgeMap = {
-    CONFIRMED: 'text-emerald-400 border-emerald-500/30',
-    INFERRED: 'text-amber-400 border-amber-500/30',
-    UNCERTAIN: 'text-red-400 border-red-500/30',
+    CONFIRMED: 'text-emerald-400 border-emerald-500/30 bg-emerald-500/5',
+    INFERRED: 'text-amber-400 border-amber-500/30 bg-amber-500/5',
+    UNCERTAIN: 'text-red-400 border-red-500/30 bg-red-500/5',
   }
 
   return (
-    <div className={`rounded-lg border p-3.5 ${colorMap[event.confidence]} animate-in slide-in-from-bottom-2`}>
+    <div className={`rounded-xl border p-3.5 transition-shadow duration-300 ${colorMap[event.confidence]} animate-in slide-in-from-bottom-2`}>
       <Badge variant="outline" className={`mb-2 text-[10px] font-bold tracking-wider ${badgeMap[event.confidence]}`}>
         {event.confidence}
       </Badge>
