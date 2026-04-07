@@ -19,6 +19,9 @@ from core.knowledge_base import (
     get_case_findings,
     get_all_cases,
     get_case_iocs,
+    extract_iocs_from_text,
+    check_known_iocs,
+    ingest_report,
 )
 
 
@@ -142,3 +145,133 @@ class TestKnowledgeBase:
         save_ioc("case-001", "domain", "evil.com", db_path=self.db_path)
         iocs = get_case_iocs("case-001", self.db_path)
         assert len(iocs) == 2
+
+
+class TestIOCExtraction:
+    """Test automatic IOC extraction from free text."""
+
+    def test_extract_ipv4(self):
+        iocs = extract_iocs_from_text("Connected to 192.168.1.50 on port 443")
+        types = {t for t, _ in iocs}
+        values = {v for _, v in iocs}
+        assert "ip" in types
+        assert "192.168.1.50" in values
+
+    def test_skip_loopback(self):
+        iocs = extract_iocs_from_text("Listening on 127.0.0.1:8080")
+        values = {v for _, v in iocs}
+        assert "127.0.0.1" not in values
+
+    def test_extract_domain(self):
+        iocs = extract_iocs_from_text("DNS query for squirreldirectory.com from 10.0.0.5")
+        types_vals = {(t, v) for t, v in iocs}
+        assert ("domain", "squirreldirectory.com") in types_vals
+
+    def test_extract_sha256(self):
+        h = "a" * 64
+        iocs = extract_iocs_from_text(f"Hash: {h}")
+        assert ("sha256", h) in iocs
+
+    def test_extract_md5(self):
+        h = "d41d8cd98f00b204e9800998ecf8427e"
+        iocs = extract_iocs_from_text(f"MD5: {h}")
+        assert ("md5", h) in iocs
+
+    def test_extract_email(self):
+        iocs = extract_iocs_from_text("From: attacker@evil.com")
+        values = {v for _, v in iocs}
+        assert "attacker@evil.com" in values
+
+    def test_extract_multiple_mixed(self):
+        text = "C2 at 45.33.32.156, domain evil.xyz, hash " + "b" * 64
+        iocs = extract_iocs_from_text(text)
+        types = {t for t, _ in iocs}
+        assert "ip" in types
+        assert "domain" in types
+        assert "sha256" in types
+
+    def test_deduplication(self):
+        text = "10.0.0.1 connected to 10.0.0.1 again at 10.0.0.1"
+        iocs = extract_iocs_from_text(text)
+        ip_iocs = [(t, v) for t, v in iocs if v == "10.0.0.1"]
+        assert len(ip_iocs) == 1
+
+
+class TestCheckKnownIOCs:
+    """Test cross-case IOC correlation."""
+
+    def setup_method(self):
+        fd, self.db_path = tempfile.mkstemp(suffix=".db")
+        os.close(fd)
+        init_db(self.db_path)
+
+    def teardown_method(self):
+        os.unlink(self.db_path)
+
+    def test_finds_prior_case_ioc(self):
+        save_case("case-A", summary="Ransomware", db_path=self.db_path)
+        save_ioc("case-A", "ip", "45.33.32.156", context="C2 server", db_path=self.db_path)
+
+        hits = check_known_iocs(
+            "Connection to 45.33.32.156 detected",
+            exclude_case="case-B",
+            db_path=self.db_path,
+        )
+        assert len(hits) >= 1
+        assert hits[0]["prior_case"] == "case-A"
+        assert hits[0]["value"] == "45.33.32.156"
+
+    def test_excludes_current_case(self):
+        save_case("case-A", db_path=self.db_path)
+        save_ioc("case-A", "ip", "10.0.0.1", db_path=self.db_path)
+
+        hits = check_known_iocs(
+            "Found 10.0.0.1",
+            exclude_case="case-A",
+            db_path=self.db_path,
+        )
+        assert len(hits) == 0
+
+
+class TestIngestReport:
+    """Test bulk ingestion of investigation reports."""
+
+    def setup_method(self):
+        fd, self.db_path = tempfile.mkstemp(suffix=".db")
+        os.close(fd)
+        init_db(self.db_path)
+
+    def teardown_method(self):
+        os.unlink(self.db_path)
+
+    def test_ingest_extracts_iocs_and_ttps(self):
+        from agents.models import InvestigationReport, Finding, Confidence
+        from datetime import datetime, timezone
+
+        report = InvestigationReport(case_id="case-test")
+        report.evidence_path = "/evidence/mem.raw"
+        report.evidence_type = "memory"
+        report.completed_at = datetime.now(timezone.utc)
+        report.add_finding(Finding(
+            title="C2 connection to 199.73.28.114",
+            description="svchost.exe connected to 199.73.28.114:443",
+            confidence=Confidence.CONFIRMED,
+            tool_used="volatility_run",
+            raw_output="199.73.28.114:443 ESTABLISHED",
+            mitre_attack=["T1071", "T1055"],
+        ))
+
+        summary = ingest_report(report, self.db_path)
+        assert summary["findings_saved"] == 1
+        assert summary["iocs_extracted"] >= 1
+        assert summary["ttps_saved"] == 2
+
+        # Verify IOC was stored
+        iocs = get_case_iocs("case-test", self.db_path)
+        ip_iocs = [i for i in iocs if i["value"] == "199.73.28.114"]
+        assert len(ip_iocs) >= 1
+
+        # Verify TTPs were stored
+        from core.knowledge_base import lookup_ttp
+        t1071 = lookup_ttp("T1071", self.db_path)
+        assert len(t1071) == 1

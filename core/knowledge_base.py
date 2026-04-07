@@ -10,6 +10,7 @@ Schema is intentionally flat for fast queries and zero dependencies.
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -321,3 +322,161 @@ def get_case_iocs(
     ).fetchall()
     conn.close()
     return [dict(r) for r in rows]
+
+
+# ---------------------------------------------------------------------------
+# Auto-IOC extraction from finding text
+# ---------------------------------------------------------------------------
+
+# Private/reserved ranges are often legitimate — but we still want to track
+# them for lateral movement correlation across cases.
+_IPV4_RE = re.compile(
+    r"\b(?:(?:25[0-5]|2[0-4]\d|1\d{2}|[1-9]?\d)\.){3}"
+    r"(?:25[0-5]|2[0-4]\d|1\d{2}|[1-9]?\d)\b"
+)
+_DOMAIN_RE = re.compile(
+    r"\b(?:[a-zA-Z0-9](?:[a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?\.)+"
+    r"(?:com|net|org|info|biz|io|co|xyz|top|tk|pw|cc|club|ru|cn|de|uk|fr|br|in)\b",
+    re.IGNORECASE,
+)
+_MD5_RE = re.compile(r"\b[a-fA-F0-9]{32}\b")
+_SHA1_RE = re.compile(r"\b[a-fA-F0-9]{40}\b")
+_SHA256_RE = re.compile(r"\b[a-fA-F0-9]{64}\b")
+_EMAIL_RE = re.compile(r"\b[\w.+-]+@[\w-]+\.[\w.-]+\b")
+
+# IPs to skip (broadcast, loopback, unspecified)
+_SKIP_IPS = {"0.0.0.0", "127.0.0.1", "255.255.255.255"}
+
+
+def extract_iocs_from_text(text: str) -> list[tuple[str, str]]:
+    """Extract IOCs from free text. Returns list of (ioc_type, value) tuples."""
+    iocs: list[tuple[str, str]] = []
+    seen: set[str] = set()
+
+    for ip in _IPV4_RE.findall(text):
+        if ip not in _SKIP_IPS and ip not in seen:
+            seen.add(ip)
+            iocs.append(("ip", ip))
+
+    for domain in _DOMAIN_RE.findall(text):
+        domain = domain.lower().rstrip(".")
+        if domain not in seen:
+            seen.add(domain)
+            iocs.append(("domain", domain))
+
+    for h in _SHA256_RE.findall(text):
+        h = h.lower()
+        if h not in seen:
+            seen.add(h)
+            iocs.append(("sha256", h))
+
+    for h in _SHA1_RE.findall(text):
+        h = h.lower()
+        if h not in seen and h not in seen:
+            seen.add(h)
+            iocs.append(("sha1", h))
+
+    for h in _MD5_RE.findall(text):
+        h = h.lower()
+        if h not in seen:
+            seen.add(h)
+            iocs.append(("md5", h))
+
+    for email in _EMAIL_RE.findall(text):
+        email = email.lower()
+        if email not in seen:
+            seen.add(email)
+            iocs.append(("email", email))
+
+    return iocs
+
+
+# ---------------------------------------------------------------------------
+# Bulk ingest — save a full investigation report to the KB
+# ---------------------------------------------------------------------------
+
+def ingest_report(report, db_path: str | None = None) -> dict:
+    """Save all data from an InvestigationReport to the knowledge base.
+
+    Auto-extracts IOCs from finding descriptions and raw output.
+    Returns summary of what was saved.
+    """
+    init_db(db_path)
+
+    save_case(
+        case_id=report.case_id,
+        evidence_path=report.evidence_path,
+        evidence_type=report.evidence_type,
+        summary=f"{len(report.findings)} findings, {len(report.self_corrections)} self-corrections",
+        completed=report.completed_at is not None,
+        db_path=db_path,
+    )
+
+    ioc_count = 0
+    ttp_count = 0
+
+    for finding in report.findings:
+        save_finding(
+            finding_id=finding.id,
+            case_id=report.case_id,
+            title=finding.title,
+            description=finding.description,
+            confidence=finding.confidence.value,
+            tool_used=finding.tool_used,
+            mitre_attack=finding.mitre_attack,
+            raw_output=finding.raw_output,
+            db_path=db_path,
+        )
+
+        # Auto-extract IOCs from description + raw output
+        text = f"{finding.title} {finding.description} {finding.raw_output}"
+        for ioc_type, value in extract_iocs_from_text(text):
+            save_ioc(
+                case_id=report.case_id,
+                ioc_type=ioc_type,
+                value=value,
+                finding_id=finding.id,
+                context=finding.title,
+                db_path=db_path,
+            )
+            ioc_count += 1
+
+        # Save MITRE ATT&CK TTPs
+        for mitre_id in finding.mitre_attack:
+            save_ttp(
+                case_id=report.case_id,
+                mitre_id=mitre_id,
+                finding_id=finding.id,
+                evidence_summary=finding.title,
+                db_path=db_path,
+            )
+            ttp_count += 1
+
+    return {
+        "case_id": report.case_id,
+        "findings_saved": len(report.findings),
+        "iocs_extracted": ioc_count,
+        "ttps_saved": ttp_count,
+    }
+
+
+def check_known_iocs(text: str, exclude_case: str = "", db_path: str | None = None) -> list[dict]:
+    """Check if any IOCs in text have been seen in previous cases.
+
+    Returns list of cross-case hits with case context.
+    Used by the coordinator at the start and during investigations.
+    """
+    iocs = extract_iocs_from_text(text)
+    hits = []
+    for ioc_type, value in iocs:
+        prior = lookup_ioc(value, db_path)
+        for p in prior:
+            if p["case_id"] != exclude_case:
+                hits.append({
+                    "ioc_type": ioc_type,
+                    "value": value,
+                    "prior_case": p["case_id"],
+                    "prior_context": p.get("context", ""),
+                    "case_summary": p.get("case_summary", ""),
+                })
+    return hits

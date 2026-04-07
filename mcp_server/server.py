@@ -821,6 +821,126 @@ async def session_search(
 
 
 # ---------------------------------------------------------------------------
+# CROSS-CASE KNOWLEDGE BASE — query prior investigations mid-analysis
+# ---------------------------------------------------------------------------
+
+from core.knowledge_base import (
+    check_known_iocs,
+    get_all_cases,
+    get_case_findings,
+    get_case_iocs,
+    init_db,
+    lookup_ioc,
+    lookup_ttp,
+    search_iocs,
+)
+
+
+@mcp.tool()
+async def kb_lookup_ioc(
+    value: Annotated[str, Field(description="IOC value to look up (IP address, domain, hash, etc.)")],
+) -> dict:
+    """Check if an IOC has been seen in any previous investigation.
+
+    Returns all cases where this exact IOC appeared, with context
+    about what it was linked to. Use this when you encounter a
+    suspicious IP, domain, or hash to check for cross-case correlation.
+    """
+    try:
+        init_db()
+        hits = lookup_ioc(value)
+        return {
+            "query": value,
+            "hits": len(hits),
+            "cases": hits,
+        }
+    except Exception as e:
+        return {"error": str(e)}
+
+
+@mcp.tool()
+async def kb_search_iocs(
+    pattern: Annotated[str, Field(description="Search pattern (substring match)")],
+    ioc_type: Annotated[str | None, Field(description="Filter by IOC type: ip, domain, md5, sha1, sha256, email")] = None,
+) -> dict:
+    """Search the knowledge base for IOCs matching a pattern.
+
+    Useful for finding related IOCs across cases, e.g., searching
+    for all IPs in a subnet or all domains with a common suffix.
+    """
+    try:
+        init_db()
+        hits = search_iocs(pattern, ioc_type=ioc_type)
+        return {
+            "pattern": pattern,
+            "ioc_type": ioc_type,
+            "hits": len(hits),
+            "results": hits[:50],
+        }
+    except Exception as e:
+        return {"error": str(e)}
+
+
+@mcp.tool()
+async def kb_lookup_ttp(
+    mitre_id: Annotated[str, Field(description="MITRE ATT&CK technique ID (e.g., T1055, T1059.001)")],
+) -> dict:
+    """Find all cases where a specific MITRE ATT&CK technique was observed.
+
+    Helps understand if an attacker's TTPs match patterns from prior incidents.
+    """
+    try:
+        init_db()
+        hits = lookup_ttp(mitre_id)
+        return {
+            "mitre_id": mitre_id,
+            "hits": len(hits),
+            "cases": hits,
+        }
+    except Exception as e:
+        return {"error": str(e)}
+
+
+@mcp.tool()
+async def kb_list_cases() -> dict:
+    """List all investigated cases in the knowledge base.
+
+    Shows case IDs, evidence types, timestamps, and finding summaries.
+    """
+    try:
+        init_db()
+        cases = get_all_cases()
+        return {
+            "total_cases": len(cases),
+            "cases": cases,
+        }
+    except Exception as e:
+        return {"error": str(e)}
+
+
+@mcp.tool()
+async def kb_check_text(
+    text: Annotated[str, Field(description="Free text to scan for known IOCs (e.g., paste a log line, command output, or finding description)")],
+    exclude_case: Annotated[str, Field(description="Case ID to exclude from results (current investigation)")] = "",
+) -> dict:
+    """Scan free text for any IOCs that appeared in previous cases.
+
+    Automatically extracts IPs, domains, hashes, and emails from the
+    text and checks each against the knowledge base. Use this to quickly
+    cross-reference tool output against prior investigations.
+    """
+    try:
+        init_db()
+        hits = check_known_iocs(text, exclude_case=exclude_case)
+        return {
+            "iocs_found_in_text": len(hits),
+            "cross_case_hits": hits,
+        }
+    except Exception as e:
+        return {"error": str(e)}
+
+
+# ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
 

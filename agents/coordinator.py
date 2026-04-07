@@ -28,6 +28,7 @@ from agents.models import (
 )
 from agents.playbooks import PLAYBOOKS
 from core.evidence import detect_evidence_type
+from core.knowledge_base import check_known_iocs, ingest_report, init_db
 from core.self_correct import ToolResult, get_alternative_approach, should_retry
 from mcp_server.guardrails import safe_exec
 
@@ -136,6 +137,8 @@ class Coordinator:
         self.case_id = case_id
         self.report = InvestigationReport(case_id=case_id)
         self.progress_dir = progress_dir or os.path.join("cases", case_id)
+        self.cross_case_hits: list[dict] = []
+        self.kb_summary: dict | None = None
 
     def _progress_path(self) -> str:
         return os.path.join(self.progress_dir, "progress.json")
@@ -584,12 +587,22 @@ class Coordinator:
 
         Detects evidence type, selects playbook, executes steps,
         extracts findings, and returns a structured report.
+        Automatically checks cross-case KB at start and ingests at end.
         """
         evidence_type = detect_evidence_type(evidence_path)
         Evidence(path=evidence_path, evidence_type=evidence_type)
 
         self.report.evidence_path = evidence_path
         self.report.evidence_type = evidence_type.value
+
+        # Initialize KB and check for prior case intelligence
+        try:
+            init_db()
+            prior_hits = check_known_iocs(evidence_path, exclude_case=self.case_id)
+            if prior_hits:
+                self.cross_case_hits = prior_hits
+        except Exception:
+            pass  # KB is optional — don't block investigation
 
         playbook = self._select_playbook(evidence_type)
         suspicious_pids: set[str] = set()
@@ -642,6 +655,18 @@ class Coordinator:
                 for f in new_findings:
                     self.report.add_finding(f, tool_run_id=tool_run_id)
 
+                    # Live cross-case correlation on each finding
+                    try:
+                        text = f"{f.title} {f.description} {f.raw_output}"
+                        hits = check_known_iocs(text, exclude_case=self.case_id)
+                        for hit in hits:
+                            f.supporting_findings.append(
+                                f"Cross-case: {hit['value']} ({hit['ioc_type']}) "
+                                f"seen in {hit['prior_case']}: {hit['prior_context']}"
+                            )
+                    except Exception:
+                        pass
+
                 self._write_progress(step_index, step["name"], "completed")
 
             except Exception as e:
@@ -657,6 +682,12 @@ class Coordinator:
         else:
             completion_status = f"incomplete: {'; '.join(issues)}"
             self.report.errors.extend(issues)
+
+        # Ingest results into cross-case knowledge base
+        try:
+            self.kb_summary = ingest_report(self.report)
+        except Exception:
+            self.kb_summary = None
 
         self._write_progress(len(playbook), "complete", completion_status)
 
