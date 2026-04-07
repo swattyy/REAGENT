@@ -26,27 +26,42 @@ interface FindingEvent {
 type InvestigationEvent = ToolCallEvent | FindingEvent
 
 const MITRE_TECHNIQUES = [
+  // Execution
   { id: 'T1047', name: 'WMI', tactic: 'Execution', keywords: ['wmi', 'wmiprvse'] },
   { id: 'T1059.001', name: 'PowerShell', tactic: 'Execution', keywords: ['powershell', 'encodedcommand'] },
-  { id: 'T1055', name: 'Process Injection', tactic: 'Defense Evasion', keywords: ['rundll32', 'inject', 'malfind'] },
-  { id: 'T1140', name: 'Deobfuscate', tactic: 'Defense Evasion', keywords: ['decode', 'base64', 'encoded'] },
-  { id: 'T1078', name: 'Valid Accounts', tactic: 'Credential Access', keywords: ['password', 'spsql', 'credential'] },
-  { id: 'T1087', name: 'Account Discovery', tactic: 'Discovery', keywords: ['get-netuser', 'account'] },
-  { id: 'T1018', name: 'Remote System Disc.', tactic: 'Discovery', keywords: ['get-netcomputer', 'netscan'] },
-  { id: 'T1033', name: 'User Discovery', tactic: 'Discovery', keywords: ['userhunter', 'whoami'] },
-  { id: 'T1021.006', name: 'WinRM', tactic: 'Lateral Movement', keywords: ['winrm', 'wsmprovhost'] },
-  { id: 'T1071.001', name: 'Web Protocols', tactic: 'C2', keywords: ['squirreldirectory', '8080', 'c2'] },
-  { id: 'T1560', name: 'Archive Data', tactic: 'Collection', keywords: ['rar', 'archive', 'compress'] },
-  { id: 'T1485', name: 'Data Destruction', tactic: 'Impact', keywords: ['del ', 'delete', 'destruction'] },
+  // Defense Evasion
+  { id: 'T1055', name: 'Process Injection', tactic: 'Defense Evasion', keywords: ['rundll32', 'inject', 'malfind', 'hollowing'] },
+  { id: 'T1140', name: 'Deobfuscate', tactic: 'Defense Evasion', keywords: ['decode', 'base64', 'encoded', 'xor'] },
+  { id: 'T1036', name: 'Masquerading', tactic: 'Defense Evasion', keywords: ['masquerad', 'fake svchost', 'impersonat'] },
+  // Credential Access
+  { id: 'T1078', name: 'Valid Accounts', tactic: 'Credential Access', keywords: ['password', 'credential', 'logon'] },
+  { id: 'T1003', name: 'Credential Dumping', tactic: 'Credential Access', keywords: ['lsass', 'mimikatz', 'hashdump', 'credential dump'] },
+  // Discovery
+  { id: 'T1087', name: 'Account Discovery', tactic: 'Discovery', keywords: ['get-netuser', 'net user', 'account'] },
+  { id: 'T1018', name: 'Remote System Disc.', tactic: 'Discovery', keywords: ['get-netcomputer', 'netscan', 'arp'] },
+  // Lateral Movement
+  { id: 'T1021', name: 'Remote Services', tactic: 'Lateral Movement', keywords: ['winrm', 'psexec', 'lateral', 'rdp', 'smb'] },
+  // C2
+  { id: 'T1071.001', name: 'Web Protocols', tactic: 'C2', keywords: ['http', 'c2', 'beacon', 'callback', '8080'] },
+  { id: 'T1071.004', name: 'DNS C2', tactic: 'C2', keywords: ['dns tunnel', 'dns c2', 'txt record', 'dns exfil'] },
+  { id: 'T1568.002', name: 'DGA', tactic: 'C2', keywords: ['dga', 'domain generation', 'algorith'] },
+  { id: 'T1571', name: 'Non-Standard Port', tactic: 'C2', keywords: ['non-standard', 'unusual port', ':4444', ':8443'] },
+  // Collection / Exfiltration
+  { id: 'T1041', name: 'Exfil Over C2', tactic: 'Exfiltration', keywords: ['exfil', 'data transfer', 'upload'] },
+  { id: 'T1485', name: 'Data Destruction', tactic: 'Impact', keywords: ['del ', 'delete', 'destruction', 'wipe'] },
+  // Persistence
+  { id: 'T1543', name: 'System Services', tactic: 'Persistence', keywords: ['service', 'svcscan', 'svchost', 'daemon'] },
+  { id: 'T1547', name: 'Boot/Logon Autostart', tactic: 'Persistence', keywords: ['autorun', 'registry run', 'startup', 'scheduled task'] },
 ]
 
 const CHAIN_STEPS = [
-  { id: 'wmi', label: 'WMI Exec', keywords: ['wmi', 'wmiprvse'] },
-  { id: 'ps', label: 'PS Stager', keywords: ['4072', 'powershell', 'encodedcommand'] },
-  { id: 'c2', label: 'Meterpreter C2', keywords: ['squirreldirectory', '8080', 'meterpreter'] },
-  { id: 'recon', label: 'Domain Recon', keywords: ['powerview', 'get-netuser', 'userhunter'] },
-  { id: 'lateral', label: 'Lateral Mvmt', keywords: ['wmic /node', 'winrm', 'lateral'] },
-  { id: 'destroy', label: 'Data Destruction', keywords: ['del /f', 'vssadmin', 'destruction'] },
+  { id: 'access', label: 'Initial Access', keywords: ['initial', 'phish', 'exploit', 'dropper', 'download'] },
+  { id: 'exec', label: 'Execution', keywords: ['powershell', 'wmi', 'cmd', 'script', 'execute', 'spawn'] },
+  { id: 'persist', label: 'Persistence', keywords: ['persist', 'service', 'autorun', 'scheduled', 'registry'] },
+  { id: 'c2', label: 'C2', keywords: ['c2', 'beacon', 'callback', 'irc', 'http', 'dns', 'connect'] },
+  { id: 'recon', label: 'Discovery', keywords: ['recon', 'discover', 'enumerat', 'scan', 'net user'] },
+  { id: 'lateral', label: 'Lateral Mvmt', keywords: ['lateral', 'psexec', 'winrm', 'pivot', 'remote'] },
+  { id: 'exfil', label: 'Exfiltration', keywords: ['exfil', 'steal', 'transfer', 'upload', 'relay'] },
 ]
 
 // SRL-2018 completed investigation — pre-seeded so hosted dashboard shows real results
@@ -86,10 +101,10 @@ export function LiveDashboard() {
   const [startTime, setStartTime] = useState<number | null>(null)
   const [elapsed, setElapsed] = useState('18:42')
   const [activeMitre, setActiveMitre] = useState<Set<string>>(new Set([
-    'T1047', 'T1059.001', 'T1055', 'T1140', 'T1078', 'T1087', 'T1018', 'T1033', 'T1021.006', 'T1071.001', 'T1485'
+    'T1047', 'T1059.001', 'T1055', 'T1140', 'T1078', 'T1087', 'T1018', 'T1021', 'T1071.001', 'T1485'
   ]))
   const [activeChain, setActiveChain] = useState<Set<string>>(new Set([
-    'wmi', 'ps', 'c2', 'recon', 'lateral', 'destroy'
+    'access', 'exec', 'c2', 'recon', 'lateral'
   ]))
   const feedRef = useRef<HTMLDivElement>(null)
   const wsRef = useRef<WebSocket | null>(null)
@@ -121,6 +136,8 @@ export function LiveDashboard() {
     })
   }, [])
 
+  const liveStartedRef = useRef(false)
+
   useEffect(() => {
     function connect() {
       const ws = new WebSocket('ws://localhost:8801')
@@ -130,9 +147,16 @@ export function LiveDashboard() {
       ws.onerror = () => setTimeout(connect, 3000)
       ws.onmessage = (e) => {
         const event = JSON.parse(e.data) as InvestigationEvent
-        setEvents(prev => [...prev, event])
+        if (!liveStartedRef.current) {
+          liveStartedRef.current = true
+          setEvents([event])
+          setActiveMitre(new Set())
+          setActiveChain(new Set())
+        } else {
+          setEvents(prev => [...prev, event])
+        }
         setStartTime(prev => prev ?? Date.now())
-        const text = event.type === 'tool_call' ? `${event.tool} ${event.args}` : event.title
+        const text = event.type === 'tool_call' ? `${event.tool} ${event.args}` : `${event.title} ${event.observation || ''}`
         checkMitre(text)
         checkChain(text)
       }
@@ -175,7 +199,7 @@ export function LiveDashboard() {
           }`}
         >
           {connected ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
-          {connected ? 'Live — Receiving Events' : 'SRL-2018 — Investigation Complete'}
+          {connected ? 'Live — Receiving Events' : 'Demo — SRL-2018 Investigation'}
         </Badge>
         <span className="font-mono text-base font-medium tracking-[0.2em] text-muted-foreground tabular-nums">{elapsed}</span>
       </div>

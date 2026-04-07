@@ -145,28 +145,36 @@ async def watch_audit_log():
 async def watch_findings():
     """Watch for new findings and broadcast them."""
     last_count = 0
+    last_mtime = 0.0
 
     while True:
         try:
             if FINDINGS_FILE.exists():
-                with open(FINDINGS_FILE) as f:
-                    findings = json.load(f)
+                stat = FINDINGS_FILE.stat()
+                if stat.st_mtime > last_mtime:
+                    with open(FINDINGS_FILE) as f:
+                        findings = json.load(f)
+                    last_mtime = stat.st_mtime
 
-                if len(findings) > last_count:
-                    for finding in findings[last_count:]:
-                        event = {
-                            "type": "finding",
-                            "timestamp": finding.get("recorded_at", datetime.now(timezone.utc).isoformat()),
-                            "title": finding.get("title", ""),
-                            "confidence": finding.get("confidence", "UNCERTAIN"),
-                            "observation": finding.get("observation", ""),
-                            "interpretation": finding.get("interpretation", ""),
-                            "tools_used": finding.get("tools_used", ""),
-                            "elapsed": round(time.time() - START_TIME, 1) if START_TIME else 0,
-                        }
-                        print(f"[LIVE] Finding: [{finding.get('confidence')}] {finding.get('title', '')[:60]}")
-                        await broadcast(event)
-                    last_count = len(findings)
+                    # Handle file reset (new investigation clears findings)
+                    if len(findings) < last_count:
+                        last_count = 0
+
+                    if len(findings) > last_count:
+                        for finding in findings[last_count:]:
+                            event = {
+                                "type": "finding",
+                                "timestamp": finding.get("recorded_at", datetime.now(timezone.utc).isoformat()),
+                                "title": finding.get("title", ""),
+                                "confidence": finding.get("confidence", "UNCERTAIN"),
+                                "observation": finding.get("observation", ""),
+                                "interpretation": finding.get("interpretation", ""),
+                                "tools_used": finding.get("tools_used", ""),
+                                "elapsed": round(time.time() - START_TIME, 1) if START_TIME else 0,
+                            }
+                            print(f"[LIVE] Finding: [{finding.get('confidence')}] {finding.get('title', '')[:60]}")
+                            await broadcast(event)
+                        last_count = len(findings)
         except Exception as e:
             pass
 

@@ -1,7 +1,7 @@
 # Reagent
 
 [![Tests](https://img.shields.io/badge/tests-113%20passing-brightgreen)](tests/)
-[![Tools](https://img.shields.io/badge/MCP%20tools-27-blue)](mcp_server/server.py)
+[![Tools](https://img.shields.io/badge/MCP%20tools-30-blue)](mcp_server/server.py)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](https://python.org)
 [![Docker](https://img.shields.io/badge/docker-required-blue)](https://docker.com)
@@ -12,7 +12,7 @@ Built for the [SANS FIND EVIL! Hackathon 2026](https://findevil.devpost.com/) by
 
 ## How It Works
 
-Claude Code drives the investigation autonomously. A custom MCP server provides 27 forensic tools backed by the SIFT Workstation running in Docker. Every tool response is enriched with domain knowledge (caveats, anomaly indicators, corroboration suggestions) from 17 forensic knowledge bases, so Claude interprets output with the context a senior analyst would have.
+Claude Code drives the investigation autonomously. A custom MCP server provides 30 forensic tools backed by the SIFT Workstation running in Docker. Every tool response is enriched with domain knowledge (caveats, anomaly indicators, corroboration suggestions) from 17 forensic knowledge bases, so Claude interprets output with the context a senior analyst would have.
 
 ```
 Examiner                Claude Code              MCP Server            SIFT (Docker)
@@ -55,7 +55,7 @@ graph TB
         CP["Completion<br/>Verification"]
     end
 
-    subgraph mcp ["MCP Server (27 Tools)"]
+    subgraph mcp ["MCP Server (30 Tools)"]
         direction LR
         MEM["Memory<br/>Volatility 3"]
         DISK["Disk<br/>Sleuth Kit"]
@@ -187,7 +187,7 @@ python -m pytest tests/ -v
 
 ## MCP Tools
 
-27 tools organized by forensic discipline:
+30 tools organized by forensic discipline:
 
 | Category | Tools | Description |
 |----------|-------|-------------|
@@ -196,7 +196,23 @@ python -m pytest tests/ -v
 | **Network** | `network_pcap_info`, `network_analyze_pcap`, `network_tshark_filter`, `network_dns_queries`, `network_http_hosts`, `network_connections_summary` | capinfos, Zeek logs, tshark filters, plus dedicated DNS/HTTP/connection analysis |
 | **Analysis** | `yara_scan`, `hash_evidence`, `extract_strings`, `search_evidence_strings`, `file_type`, `ewf_info`, `ewf_verify` | YARA scanning, SHA-256 hashing, string extraction, file identification, E01 support |
 | **Session** | `session_read`, `session_search` | Query into large tool outputs (200K+ tokens) without flooding the context window |
+| **Timeline** | `timeline_info`, `timeline_filter` | Plaso/log2timeline: timeline metadata, filtered event queries |
 | **Knowledge Base** | `kb_lookup_ioc`, `kb_search_iocs`, `kb_lookup_ttp`, `kb_list_cases`, `kb_check_text` | Cross-case IOC and TTP correlation with auto-extraction |
+| **Dashboard** | `emit_finding` | Stream findings to the live investigation dashboard in real time |
+
+## Live Investigation Dashboard
+
+A React dashboard connects to the MCP server's audit log via WebSocket for real-time investigation monitoring.
+
+```bash
+# Start the live server
+python live/server.py
+# Open http://localhost:8800, then run an investigation in Claude Code
+```
+
+The dashboard shows tool calls as they execute, findings as they're identified, MITRE ATT&CK technique coverage lighting up in real time, and an attack chain progression tracker. Tool call events flow from the audit log (written by guardrails on every `safe_exec`). Finding events are emitted by Claude Code via the `emit_finding` MCP tool.
+
+When no live investigation is running, the dashboard displays a pre-seeded SRL-2018 investigation as a demo.
 
 ## Self-Correction
 
@@ -332,7 +348,7 @@ This handles outputs that would otherwise consume 200K+ tokens (common with Vola
 
 ```
 mcp_server/
-  server.py               27 tools via FastMCP, FK enrichment, KB queries
+  server.py               30 tools via FastMCP, FK enrichment, KB queries
   guardrails.py            Allowlist, injection blocking, audit log, session sandbox
 
 agents/
@@ -349,6 +365,8 @@ core/
   report.py                Report generation with MITRE ATT&CK mapping
 
 dashboard/                 React investigation dashboard (Vite + Tailwind)
+live/
+  server.py                WebSocket server for real-time dashboard events
 yara_rules/                Custom detection rules per case
 docs/                      Investigation reports, accuracy report, bypass testing
 tests/                     113 tests across 8 files
