@@ -1,62 +1,114 @@
 # Reagent — Autonomous DFIR Agent
 
+[![Tests](https://img.shields.io/badge/tests-113%20passing-brightgreen)](tests/)
+[![Tools](https://img.shields.io/badge/MCP%20tools-27-blue)](mcp_server/server.py)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 **SANS FIND EVIL! Hackathon 2026** | Skyler Watson (swatyy)
 
 An autonomous digital forensics and incident response agent that investigates memory dumps, disk images, and network captures end-to-end. Claude Code reasons like a senior analyst — triaging evidence, chaining tools, self-correcting across three tiers of fallback, and correlating findings across cases — while a custom MCP server enforces architectural guardrails that no prompt can bypass.
 
-**15 findings across 2 cases. 0 false positives. 0 hallucinations. 16/16 YARA validated. 27 MCP tools. 113 tests passing.**
+> **15 findings across 2 cases. 0 false positives. 0 hallucinations. 16/16 YARA validated.**
 
 ## Architecture
 
-```
-                        Claude Code (Max plan)
-                     The autonomous reasoning agent
-                    Decides tools, interprets results,
-                  self-corrects, builds attack narratives
-                                  |
-                    +-------------+-------------+
-                    |                           |
-          Coordinator Layer              Cross-Case KB
-       Playbook sequencing,             SQLite: IOCs, TTPs,
-       three-tier self-correction,      YARA hits, findings
-       completion verification          "This IP seen in Case A"
-                    |
-        +-----------+-----------+
-        |                       |
-  Forensic Knowledge       Session Sandbox
-  17 tool knowledge bases  Large output -> file,
-  Caveats, anomaly flags,  session_read/search
-  corroboration hints       query without overload
-        |                       |
-        +-----------+-----------+
-                    |
-      Custom MCP Server (FastMCP)
-      27 typed forensic tools
-      FK enrichment on every response
-                    |
-      Architectural Guardrails
-      Command allowlist (38 binaries)
-      No shell=True, injection blocking
-      Path enforcement, audit logging
-                    |
-      Docker Container — SIFT Workstation
-      Volatility 3, Sleuth Kit, YARA,
-      tshark, Zeek, strings, Plaso
-      Evidence mounted read-only
+```mermaid
+graph TB
+    CC["Claude Code (Max plan)<br/>Autonomous Reasoning Agent"]
+
+    subgraph coordinator ["Coordinator Layer"]
+        PB["Playbook Sequencing"]
+        SC["Three-Tier Self-Correction"]
+        CP["Completion Verification"]
+    end
+
+    subgraph mcp ["Custom MCP Server — 27 Tools"]
+        direction LR
+        MEM["Memory<br/>Volatility 3"]
+        DISK["Disk<br/>Sleuth Kit"]
+        NET["Network<br/>tshark + Zeek"]
+        AUX["Analysis<br/>YARA, strings"]
+        SES["Session<br/>Sandbox"]
+        KBT["Knowledge<br/>Base"]
+    end
+
+    subgraph guardrails ["Architectural Guardrails"]
+        AL["Command Allowlist<br/>38 binaries"]
+        AV["Argument Validation<br/>Injection blocking"]
+        AU["Audit Logging<br/>JSONL + SHA-256"]
+    end
+
+    subgraph docker ["Docker — SIFT Workstation"]
+        EV["Evidence mounted read-only at /evidence/"]
+    end
+
+    FK["Forensic Knowledge<br/>17 tool knowledge bases<br/>Caveats + anomaly indicators<br/>+ corroboration suggestions"]
+    KB["Cross-Case KB<br/>SQLite: IOCs, TTPs,<br/>YARA hits, findings"]
+
+    CC --> coordinator
+    coordinator --> mcp
+    mcp --> guardrails
+    guardrails --> docker
+    FK -.->|enriches every response| mcp
+    KB -.->|live correlation| coordinator
+    SES -.->|query large output| CC
+    KBT -.->|5 query tools| CC
 ```
 
 **Claude Code IS the agent.** No wrapper framework. No separate API keys. Claude reasons through the investigation autonomously while the MCP server provides type-safe tools with domain knowledge injected at the point of use.
+
+## Investigation Workflow
+
+```mermaid
+sequenceDiagram
+    participant User as Examiner
+    participant CC as Claude Code
+    participant CO as Coordinator
+    participant MCP as MCP Server
+    participant KB as Knowledge Base
+    participant Docker as SIFT (Docker)
+
+    User->>CC: "Investigate /evidence/memory.img"
+    CC->>CO: detect evidence type, select playbook
+
+    Note over CO,KB: Pre-Investigation
+    CO->>KB: Query for known IOCs in evidence
+    KB-->>CO: Prior case hits (if any)
+
+    Note over CO,Docker: Playbook Execution
+    loop For each playbook step
+        CO->>MCP: Execute tool (e.g., volatility_run)
+        MCP->>Docker: safe_exec() with guardrails
+        Docker-->>MCP: Raw output + audit log
+        MCP-->>CO: Output + Forensic Knowledge enrichment
+
+        alt Tool fails or returns empty
+            CO->>CO: Tier 1: format change
+            CO->>CO: Tier 2: fallback plugin (17 mappings)
+            CO->>CO: Tier 3: string search on raw evidence
+        end
+
+        CO->>CO: Extract findings (processes, IOCs, TTPs)
+        CO->>KB: Check finding IOCs against prior cases
+    end
+
+    Note over CO,KB: Post-Investigation
+    CO->>CO: Verify completion (all steps + findings)
+    CO->>KB: Ingest findings, auto-extract IOCs, save TTPs
+    CO-->>CC: Structured report + MITRE ATT&CK mapping
+    CC-->>User: Investigation complete
+```
 
 ## Key Differentiators
 
 | Feature | What It Does | Why It Matters |
 |---------|-------------|----------------|
 | **Three-Tier Self-Correction** | Tier 1: format change. Tier 2: fallback plugin (17 mappings). Tier 3: string search on raw evidence. | Agent recovers from failures autonomously — judges' #1 criterion |
-| **Forensic Knowledge Enrichment** | Every tool response includes caveats, anomaly indicators, corroboration suggestions | Claude interprets output like a senior analyst, not a script |
+| **Forensic Knowledge Enrichment** | Every tool response includes caveats, anomaly indicators, corroboration suggestions from 17 knowledge bases | Claude interprets output like a senior analyst, not a script |
 | **Session-Based Data Sandboxing** | Large output (>10KB) saved to session files, queryable via `session_read`/`session_search` | Handles 200K+ token outputs without context window overload |
-| **Cross-Case Knowledge Base** | SQLite stores IOCs, TTPs, YARA hits. Auto-extracts IPs/domains/hashes from findings. 5 MCP query tools for live lookup. | "This IP was also seen in Case A" — real cross-case correlation mid-investigation |
+| **Cross-Case Knowledge Base** | SQLite stores IOCs, TTPs, YARA hits. Auto-extracts IPs/domains/hashes. 5 MCP query tools for live lookup. | "This IP was also seen in Case A" — real cross-case correlation mid-investigation |
 | **Completion Promise** | Agent verifies all playbook steps ran before declaring `TASK_COMPLETE` | Prevents premature completion — judges check for this |
-| **Finding Extractors** | Automated parsing of memory, disk, and network tool output into structured findings | Suspicious paths, DGA domains, deleted executables flagged automatically |
+| **Finding Extractors** | Automated parsing of memory, disk, and network tool output into structured findings | DGA domains, deleted executables, suspicious User-Agents flagged automatically |
 | **Architectural Guardrails** | Security in code, not prompts. 30+ bypass scenarios tested, all blocked. | LLM cannot bypass regardless of prompt injection |
 
 ## Results
@@ -70,25 +122,23 @@ Full autonomous investigation of a 2GB memory dump:
 - **C2 server**: `172.16.4.10:8080`
 - **Compromised account**: `shieldbase\spsql` with plaintext password in WMI commands
 - **7+ targeted hosts**: Domain controller, mail server, workstations, DMZ
-- **Tools detected**: PowerView (Invoke-UserHunter), Metasploit RunAs32 stager, Meterpreter sysnative migration
-- **YARA**: 9/9 custom rules matched
-- **MITRE ATT&CK**: 14 techniques mapped
-- **Self-correction**: `pslist` returned empty -> agent pivoted to `psscan` (pool scanning)
+- **Tools detected**: PowerView, Metasploit RunAs32 stager, Meterpreter sysnative migration
+- **YARA**: 9/9 custom rules matched | **MITRE ATT&CK**: 14 techniques mapped
+- **Self-correction**: `pslist` returned empty -> pivoted to `psscan` (pool scanning)
 
 ### Case 2: nromanoff — Coreflood RAT (Windows 7 SP1 x86)
 
 - **Attack chain**: Dropper (`a.exe`) -> `spinlock.exe` PyInstaller backdoor -> PsExec lateral movement -> Coreflood RAT
 - **C2 server**: `199.73.28.114:443` (self-signed certificate)
 - **Persistence**: Fake `svchost.exe` at `c:\windows\system32\dllhost\svchost.exe`
-- **Lateral movement**: PsExec service creation targeting multiple hosts
-- **YARA**: 7/7 custom rules matched
-- **Self-correction**: `handles` plugin failed -> agent pivoted to `filescan`
+- **YARA**: 7/7 custom rules matched | **Self-correction**: `handles` -> pivoted to `filescan`
 
 Full reports: [`docs/investigation_report.md`](docs/investigation_report.md) | [`docs/accuracy_report.md`](docs/accuracy_report.md)
 
 ## Quick Start
 
 ### Prerequisites
+
 - Docker Desktop
 
 ### Setup
@@ -112,7 +162,7 @@ pip install -r requirements.txt
 
 Tell Claude Code:
 ```
-Investigate /evidence/base-file-memory.img for signs of compromise
+Investigate /evidence/memory.img for signs of compromise
 ```
 
 Claude will autonomously:
@@ -121,76 +171,44 @@ Claude will autonomously:
 3. Self-correct when tools fail (three-tier fallback)
 4. Extract findings with automated pattern detection
 5. Cross-validate with YARA rules and string search
-6. Verify completion before declaring done
-7. Generate a structured report with MITRE ATT&CK mapping
+6. Check all IOCs against the cross-case knowledge base
+7. Verify completion before declaring done
+8. Generate a structured report with MITRE ATT&CK mapping
 
 ### Run Tests
 
 ```bash
 python -m pytest tests/ -v
-# 102 tests covering guardrails, self-correction, models, FK enrichment,
+# 113 tests covering guardrails, self-correction, models, FK enrichment,
 # session sandboxing, knowledge base, coordinator, finding extraction
 ```
 
 ## MCP Tools (27)
 
-### Memory Forensics
-| Tool | Description |
-|------|-------------|
-| `volatility_run` | Run any Volatility 3 plugin (pslist, psscan, netscan, malfind, cmdline, dlllist, svcscan, etc.) — CSV default for ~50% token reduction |
-
-### Disk Forensics
-| Tool | Description |
-|------|-------------|
-| `disk_partitions` | Partition layout via mmls |
-| `disk_list_files` | File listing with deleted file detection via fls |
-| `disk_extract_file` | Extract files by inode via icat |
-| `disk_inode_info` | File metadata and timestamps via istat |
-| `disk_filesystem_info` | Filesystem details via fsstat |
-| `disk_create_bodyfile` | Timeline generation via fls -m |
-
-### Network Forensics
-| Tool | Description |
-|------|-------------|
-| `network_pcap_info` | Capture metadata via capinfos |
-| `network_analyze_pcap` | Structured log generation via Zeek |
-| `network_tshark_filter` | Custom display filter queries via tshark |
-| `network_dns_queries` | Extract all DNS queries for DGA/tunneling detection |
-| `network_http_hosts` | Surface C2 URLs, suspicious User-Agents, exfil POSTs |
-| `network_connections_summary` | Conversation stats for beaconing detection |
-
-### Analysis & Integrity
-| Tool | Description |
-|------|-------------|
-| `yara_scan` | Malware signature detection |
-| `hash_evidence` | SHA-256/SHA-1/MD5 integrity verification |
-| `extract_strings` | Printable string extraction from binaries |
-| `search_evidence_strings` | Pattern search inside evidence files (ASCII + Unicode) |
-| `file_type` | File type identification via magic bytes |
-| `ewf_info` / `ewf_verify` | E01 image metadata and integrity |
-
-### Session Data Tools
-| Tool | Description |
-|------|-------------|
-| `session_read` | Read specific line ranges from sandboxed large output |
-| `session_search` | Search within sandboxed output by pattern or regex |
-
-### Cross-Case Knowledge Base
-| Tool | Description |
-|------|-------------|
-| `kb_lookup_ioc` | Check if an IP/domain/hash was seen in prior investigations |
-| `kb_search_iocs` | Search IOCs by pattern across all cases |
-| `kb_lookup_ttp` | Find cases where a MITRE ATT&CK technique was observed |
-| `kb_list_cases` | List all investigated cases with summaries |
-| `kb_check_text` | Scan free text for any IOCs from prior cases (auto-extracts IPs, domains, hashes) |
+| Category | Tools | Description |
+|----------|-------|-------------|
+| **Memory Forensics** | `volatility_run` | Run any Volatility 3 plugin — CSV default for ~50% token reduction |
+| **Disk Forensics** | `disk_partitions`, `disk_list_files`, `disk_extract_file`, `disk_inode_info`, `disk_filesystem_info`, `disk_create_bodyfile` | Sleuth Kit: partitions, file listing, extraction, metadata, timelines |
+| **Network Forensics** | `network_pcap_info`, `network_analyze_pcap`, `network_tshark_filter`, `network_dns_queries`, `network_http_hosts`, `network_connections_summary` | capinfos, Zeek, tshark, dedicated DNS/HTTP/connection analysis |
+| **Analysis** | `yara_scan`, `hash_evidence`, `extract_strings`, `search_evidence_strings`, `file_type`, `ewf_info`, `ewf_verify` | YARA, hashing, strings, file identification, E01 support |
+| **Session Sandbox** | `session_read`, `session_search` | Query into large tool outputs without context overload |
+| **Knowledge Base** | `kb_lookup_ioc`, `kb_search_iocs`, `kb_lookup_ttp`, `kb_list_cases`, `kb_check_text` | Cross-case IOC/TTP correlation, auto-extraction |
 
 ## Self-Correction (Three-Tier)
 
-The agent adapts when tools fail — this is autonomous, not scripted:
+```mermaid
+graph LR
+    F["Tool Fails"] --> T1["Tier 1<br/>Format Change<br/>JSON → CSV → text"]
+    T1 -->|still fails| T2["Tier 2<br/>Fallback Plugin<br/>17 mappings"]
+    T2 -->|still fails| T3["Tier 3<br/>String Search<br/>grep on raw evidence"]
+    T1 -->|succeeds| S["Continue"]
+    T2 -->|succeeds| S
+    T3 -->|succeeds| S
+    T3 -->|exhausted| G["Graceful Degradation<br/>Log error, continue"]
+```
 
-**Tier 1 — Format Change**: Switch output format (JSON -> CSV -> text) to work around parsing issues.
+**Tier 2 fallback mappings** (17 total):
 
-**Tier 2 — Fallback Plugin** (17 mappings):
 | Original | Fallback | Why |
 |----------|----------|-----|
 | `pslist` | `psscan` | Pool scanning finds hidden/unlinked processes |
@@ -200,9 +218,7 @@ The agent adapts when tools fail — this is autonomous, not scripted:
 | `envars` | `cmdline` | Environment vars vs command lines |
 | ... | ... | 17 total mappings |
 
-**Tier 3 — String Search**: When Volatility plugins fail entirely, fall back to raw string search on the evidence file with pattern matching.
-
-Each tier is tracked with structured `SelfCorrection` records including the tier level, original/corrected tool+args, and reason.
+Each tier tracked with structured `SelfCorrection` records: tier level, original/corrected tool+args, reason.
 
 ## Forensic Knowledge Enrichment
 
@@ -228,37 +244,79 @@ Every MCP tool response is enriched with domain knowledge from 17 tool-specific 
 }
 ```
 
-Claude sees this guidance right when interpreting the output — not buried in a system prompt.
+Injected at the MCP response level, not in the system prompt — Claude sees it right when interpreting the output.
 
 ## Architectural Guardrails
 
 Security is enforced in **code, not prompts**:
 
+```mermaid
+graph LR
+    LLM["Claude Code"] -->|tool call| MCP["MCP Server"]
+    MCP -->|validate| AL["Command Allowlist<br/>38 approved binaries"]
+    AL -->|validate| AV["Argument Checker<br/>Blocks injection patterns"]
+    AV -->|validate| PV["Path Validator<br/>Evidence dirs only"]
+    PV -->|execute| SE["safe_exec()<br/>No shell=True, timeout"]
+    SE -->|log| AUL["Audit Log<br/>JSONL + evidence SHA-256"]
+    SE -->|hash| EV["Evidence Integrity<br/>Pre-execution hash check"]
+```
+
 - **Command allowlist**: Only 38 approved forensic binaries can execute
-- **No `shell=True`**: All commands use subprocess with list args — no shell interpretation
+- **No `shell=True`**: All commands use subprocess with list args
 - **Argument validation**: Blocks `&&`, `||`, `;`, `|`, backticks, `$(`, redirects, path traversal
 - **Path enforcement**: Evidence files must be in allowed directories (read-only Docker mount)
-- **Audit logging**: Every tool call recorded as structured JSONL with timestamp, args, return code, duration, evidence hashes
+- **Audit logging**: Every tool call recorded as structured JSONL
 - **Evidence integrity**: SHA-256 hashing before each tool execution — zero spoliation
 
 30+ bypass scenarios tested — command injection, argument injection, path traversal, prompt injection, evidence spoliation. **All blocked.** See [`docs/bypass_testing.md`](docs/bypass_testing.md).
 
 ## Cross-Case Knowledge Base
 
-SQLite database stores findings, IOCs, YARA hits, and MITRE ATT&CK TTPs across investigations. The full lifecycle is automated:
+```mermaid
+graph LR
+    subgraph inv1 ["Case A: Investigation"]
+        F1["Finding: C2 at 199.73.28.114"]
+    end
+    subgraph kb ["SQLite Knowledge Base"]
+        IOC["IOCs<br/>IPs, domains, hashes"]
+        TTP["TTPs<br/>MITRE ATT&CK"]
+        YH["YARA Hits"]
+    end
+    subgraph inv2 ["Case B: Investigation"]
+        F2["Finding: Connection to 199.73.28.114"]
+        HIT["Cross-case hit!<br/>'Seen in Case A: Coreflood C2'"]
+    end
 
-1. **Pre-investigation**: Coordinator queries KB for any known IOCs in the evidence path
-2. **Mid-investigation**: Each finding's text is scanned for IPs, domains, hashes — hits from prior cases are linked automatically via `supporting_findings`
-3. **Post-investigation**: All findings, auto-extracted IOCs, and TTPs are ingested into the KB
-4. **On-demand**: Claude can query anytime via 5 MCP tools (`kb_lookup_ioc`, `kb_search_iocs`, `kb_lookup_ttp`, `kb_list_cases`, `kb_check_text`)
+    F1 -->|auto-extract + ingest| IOC
+    F1 -->|save TTPs| TTP
+    IOC -->|live lookup| HIT
+    HIT --> F2
+```
 
-```
-Case A: Finds C2 at 199.73.28.114 → auto-saved to KB
-Case B: Finds connection to 199.73.28.114 → KB flags:
-        "Cross-case: 199.73.28.114 (ip) seen in Case A: Coreflood C2 server"
-```
+Full lifecycle is automated:
+1. **Pre-investigation**: Coordinator queries KB for known IOCs
+2. **Mid-investigation**: Each finding scanned for IPs, domains, hashes — prior case hits linked via `supporting_findings`
+3. **Post-investigation**: All findings, IOCs, and TTPs ingested
+4. **On-demand**: 5 MCP tools for live queries (`kb_lookup_ioc`, `kb_search_iocs`, `kb_lookup_ttp`, `kb_list_cases`, `kb_check_text`)
 
 Auto-extracted IOC types: IPv4 addresses, domains, MD5/SHA1/SHA256 hashes, email addresses.
+
+## Accuracy
+
+| Metric | Value |
+|--------|-------|
+| Total findings | 15 |
+| Confirmed (2+ sources) | 13 |
+| Inferred (1 source) | 2 |
+| False positives | 0 |
+| Hallucinations | 0 |
+| YARA rules written | 16 |
+| YARA rules matched | 16/16 (100%) |
+| Self-correction events | 2+ documented |
+| Evidence integrity | Zero spoliation |
+| Tests passing | 113 |
+
+Full methodology: [`docs/accuracy_report.md`](docs/accuracy_report.md)
 
 ## Project Structure
 
@@ -282,38 +340,13 @@ Auto-extracted IOC types: IPv4 addresses, domains, MD5/SHA1/SHA256 hashes, email
 ├── dashboard/                  # React investigation dashboard
 │   └── src/                    # Vite + React 19 + Tailwind v4 + shadcn/ui
 ├── yara_rules/                 # Custom YARA detection rules
-│   ├── case_srl2018.yar        # 9 rules (9/9 matched)
-│   └── case_nromanoff.yar      # 7 rules (7/7 matched)
 ├── docs/                       # Submission artifacts
-│   ├── investigation_report.md # Complete SRL-2018 investigation report
-│   ├── accuracy_report.md      # 15 findings, 0 FP, validation methodology
-│   ├── bypass_testing.md       # 30+ guardrail bypass scenarios, all blocked
-│   ├── dataset_documentation.md
-│   └── SETUP_GUIDE.md
-├── tests/                      # 113 tests
+├── tests/                      # 113 tests (8 test files)
 ├── logs/                       # Structured audit logs (JSONL)
-├── sessions/                   # Session sandbox files for large tool output
 ├── docker-compose.yml          # One-command Docker setup
 ├── Dockerfile                  # SIFT forensic tools container
 └── CLAUDE.md                   # Project instructions for Claude Code
 ```
-
-## Accuracy
-
-| Metric | Value |
-|--------|-------|
-| Total findings | 15 |
-| Confirmed (2+ sources) | 13 |
-| Inferred (1 source) | 2 |
-| False positives | 0 |
-| Hallucinations | 0 |
-| YARA rules written | 16 |
-| YARA rules matched | 16/16 (100%) |
-| Self-correction events | 2+ documented |
-| Evidence integrity | Zero spoliation |
-| Tests passing | 113 |
-
-Full methodology: [`docs/accuracy_report.md`](docs/accuracy_report.md)
 
 ## Built With
 
