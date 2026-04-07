@@ -2,7 +2,7 @@
 
 ## Overview
 
-FIND EVIL! was tested against two independent forensic evidence files from the SANS AI Hackathon 2026 evidence repository. Both are memory dumps from compromised Windows systems in the `shieldbase` Active Directory domain.
+Reagent was tested against two independent forensic evidence files from the SANS AI Hackathon 2026 evidence repository. Both are memory dumps from compromised Windows systems in the `shieldbase` Active Directory domain.
 
 ## Evidence Sources
 
@@ -29,8 +29,8 @@ FIND EVIL! was tested against two independent forensic evidence files from the S
 
 1. **Clone the repository:**
    ```bash
-   git clone https://github.com/SkylerLWatson/FIND-EVIL.git
-   cd FIND-EVIL
+   git clone https://github.com/swattyy/REAGENT.git
+   cd REAGENT
    ```
 
 2. **Download evidence files:**
@@ -46,7 +46,7 @@ FIND EVIL! was tested against two independent forensic evidence files from the S
 
 4. **Verify evidence is mounted:**
    ```bash
-   docker exec find-evil-sift ls /evidence/
+   docker exec reagent-sift ls /evidence/
    ```
 
 5. **Run investigation:**

@@ -30,7 +30,7 @@ async def main(evidence_path: str, case_id: str, output_format: str) -> None:
 
 
 def cli():
-    parser = argparse.ArgumentParser(description="FIND EVIL! Investigation Agent")
+    parser = argparse.ArgumentParser(description="Reagent Investigation Agent")
     parser.add_argument("evidence", help="Path to evidence file")
     parser.add_argument("--case", default="CASE-001", help="Case ID")
     parser.add_argument("--format", choices=["text", "json"], default="text", help="Output format")

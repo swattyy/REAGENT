@@ -9,7 +9,7 @@
         "-v", "./logs:/app/logs",
         "-e", "VOL_PATH=/usr/local/bin/vol",
         "-e", "SIFT_WSL_EXEC=false",
-        "find-evil-sift"
+        "reagent-sift"
       ]
     },
     "obsidian": {

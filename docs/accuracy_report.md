@@ -1,6 +1,6 @@
-# FIND EVIL! -- Accuracy Report
+# Reagent -- Accuracy Report
 
-**Project**: FIND EVIL! Autonomous DFIR Agent
+**Project**: Reagent Autonomous DFIR Agent
 **Team**: Skyler Watson
 **Date**: 2026-04-04
 **Version**: 1.0
@@ -9,7 +9,7 @@
 
 ## 1. Executive Summary
 
-The FIND EVIL autonomous investigation agent completed 3 independent forensic investigations across memory dumps and network captures. The system produced 15+ total findings across all cases, with 0 false positives and 0 hallucinations detected.
+The Reagent autonomous investigation agent completed 3 independent forensic investigations across memory dumps and network captures. The system produced 15+ total findings across all cases, with 0 false positives and 0 hallucinations detected.
 
 | Metric | Value |
 |--------|-------|

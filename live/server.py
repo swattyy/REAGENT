@@ -234,7 +234,7 @@ async def main():
         FINDINGS_FILE.write_text("[]")
 
     print("[LIVE] ========================================")
-    print("[LIVE] FIND EVIL! Live Investigation Dashboard")
+    print("[LIVE] Reagent — Live Investigation Dashboard")
     print("[LIVE] ========================================")
     print(f"[LIVE] Dashboard:  http://localhost:8800")
     print(f"[LIVE] WebSocket:  ws://localhost:8801")

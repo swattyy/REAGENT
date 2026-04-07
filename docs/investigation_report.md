@@ -1,7 +1,7 @@
-# FIND EVIL! — Memory Forensics Investigation Report
+# Reagent — Memory Forensics Investigation Report
 ## Evidence: base-file-memory.img (SRL-2018 Case)
 
-**Analyst**: FIND EVIL AI Agent (SIFT MCP + Claude)
+**Analyst**: Reagent (SIFT MCP + Claude)
 **Date**: 2026-04-03
 **Evidence Hash (SHA-256)**: `4c192e5dc751350777be5ca3dec8bd264baaba73e08e98d759825983b5ce22fd`
 

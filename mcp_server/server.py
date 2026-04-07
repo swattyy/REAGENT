@@ -1,5 +1,5 @@
 """
-FIND EVIL! — Custom MCP Server for SIFT Workstation Tools
+Reagent — Custom MCP Server for SIFT Workstation Tools
 
 Wraps SIFT forensic CLI tools as type-safe MCP tools with:
 - Architectural guardrails (command allowlist, no shell=True)

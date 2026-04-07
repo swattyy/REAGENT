@@ -1,4 +1,4 @@
-# FIND EVIL! — SANS AI Hackathon
+# Reagent — SANS FIND EVIL! Hackathon
 
 ## Event
 - **Hackathon**: FIND EVIL! by SANS Institute

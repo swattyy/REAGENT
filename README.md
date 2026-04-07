@@ -147,8 +147,8 @@ Full reports: [`docs/investigation_report.md`](docs/investigation_report.md) | [
 
 ```bash
 # Clone and build
-git clone https://github.com/swattyy/FIND-EVIL.git
-cd FIND-EVIL
+git clone https://github.com/swattyy/REAGENT.git
+cd REAGENT
 docker compose up -d
 
 # Install dependencies

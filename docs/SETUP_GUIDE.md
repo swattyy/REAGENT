@@ -1,4 +1,4 @@
-# Setup Guide — FIND EVIL!
+# Setup Guide — Reagent
 
 ## Getting Started
 
@@ -10,15 +10,15 @@
 ### Step 1: Clone and Build
 
 ```bash
-git clone https://github.com/swattyy/FIND-EVIL.git
-cd FIND-EVIL
+git clone https://github.com/swattyy/REAGENT.git
+cd REAGENT
 
 # Build the Docker container (installs all forensic tools)
 docker compose up -d
 
 # Verify it's running
 docker ps
-# Should show a container with image "find-evil-sift"
+# Should show a container with image "reagent-sift"
 ```
 
 ### Step 2: Get Evidence Files

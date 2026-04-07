@@ -1,7 +1,7 @@
 services:
   sift:
     build: .
-    container_name: find-evil-sift
+    container_name: reagent-sift
     volumes:
       # Mount evidence files read-only
       - ./test_data:/evidence:ro
