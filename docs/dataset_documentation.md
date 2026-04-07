@@ -50,7 +50,7 @@ FIND EVIL! was tested against two independent forensic evidence files from the S
    ```
 
 5. **Run investigation:**
-   Open in Claude Code or Cursor IDE and instruct:
+   Open in Claude Code or VS Code and instruct:
    ```
    Investigate /evidence/base-file-memory.img
    ```

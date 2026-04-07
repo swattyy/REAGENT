@@ -4,13 +4,13 @@
 
 ### What You Need
 - **Docker Desktop** — [download here](https://www.docker.com/products/docker-desktop/)
-- **Claude Code** — either through Cursor IDE or the Claude Code CLI
+- **Claude Code** — through VS Code extension or the Claude Code CLI
   - You can also use the Claude Code CLI: `npm install -g @anthropic-ai/claude-code`
 
 ### Step 1: Clone and Build
 
 ```bash
-git clone https://github.com/SkylerLWatson/FIND-EVIL.git
+git clone https://github.com/swattyy/FIND-EVIL.git
 cd FIND-EVIL
 
 # Build the Docker container (installs all forensic tools)
@@ -38,10 +38,10 @@ The Docker container mounts `test_data/` as `/evidence/` (read-only).
 
 ### Step 3: Open in Claude Code
 
-Open the project in Cursor (or any editor with Claude Code):
+Open the project in VS Code (or any editor with Claude Code):
 
 ```bash
-cursor .
+code .
 # or
 claude  # if using CLI
 ```
