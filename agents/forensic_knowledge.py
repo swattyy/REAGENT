@@ -305,6 +305,81 @@ TOOL_KNOWLEDGE: dict[str, dict] = {
         "field_notes": {},
     },
 
+    "network_dns_queries": {
+        "caveats": [
+            "Only shows DNS queries (not responses) — a query doesn't prove successful resolution.",
+            "DNS over HTTPS (DoH) or DNS over TLS (DoT) queries are NOT visible here.",
+            "Cached DNS responses may mean the malware queried before the capture started.",
+        ],
+        "anomaly_indicators": [
+            "Domain names with high entropy / random-looking strings (DGA — Domain Generation Algorithm)",
+            "Unusually long subdomains (DNS tunneling encodes data in subdomain labels)",
+            "TXT record queries (common C2 channel for DNS tunneling)",
+            "Queries for recently registered domains or unusual TLDs (.tk, .top, .xyz, .pw)",
+            "Burst of queries to many unique domains in a short time (DGA enumeration)",
+            "Queries from processes that shouldn't need DNS (check source IP against netscan PIDs)",
+        ],
+        "corroboration": {
+            "http_check": "Run network_http_hosts to see if resolved domains were contacted via HTTP.",
+            "connections": "Run network_connections_summary to see traffic volume to resolved IPs.",
+            "memory_check": "If memory dump available, run netscan to correlate DNS with process connections.",
+        },
+        "field_notes": {
+            "dns.qry.type": "1=A (IPv4), 28=AAAA (IPv6), 16=TXT, 15=MX, 5=CNAME. TXT queries are suspicious.",
+            "ip.src": "Source of the DNS query — helps identify which host/process is doing the lookup.",
+        },
+    },
+
+    "network_http_hosts": {
+        "caveats": [
+            "Only captures unencrypted HTTP — HTTPS traffic shows as TLS, not HTTP.",
+            "User-Agent strings can be spoofed by malware to blend in.",
+            "HTTP/2 and HTTP/3 may not be fully decoded by older tshark versions.",
+        ],
+        "anomaly_indicators": [
+            "Default tool User-Agents: 'Mozilla/4.0' (Metasploit), 'Mozilla/5.0 (compatible; MSIE' (Empire/CobaltStrike)",
+            "HTTP POST to external IPs with no prior GET (possible data exfiltration)",
+            "Requests to raw IPs instead of domain names (C2 without DNS)",
+            "Unusual URI patterns: /submit, /beacon, /upload, base64-encoded path segments",
+            "Large Content-Length in POST requests (data staging / exfiltration)",
+            "Requests to known hosting providers (Cloudflare Workers, AWS Lambda, Ngrok) used as C2 redirectors",
+        ],
+        "corroboration": {
+            "dns_check": "Run network_dns_queries to see how the host was resolved.",
+            "connections": "Run network_connections_summary to see total data volume to that host.",
+            "process_check": "Correlate destination IP with netscan results if memory dump available.",
+        },
+        "field_notes": {
+            "http.host": "The Host header — shows the domain the malware thinks it's connecting to.",
+            "http.user_agent": "Default/uncommon UAs are a strong C2 indicator.",
+            "http.request.uri": "The URI path — look for encoded data, beaconing paths, or exfil endpoints.",
+        },
+    },
+
+    "network_connections_summary": {
+        "caveats": [
+            "Shows aggregate statistics, not individual packet details.",
+            "Short-lived connections may be underrepresented in byte counts.",
+            "Does not show protocol-level details — use tshark_filter for deeper inspection.",
+        ],
+        "anomaly_indicators": [
+            "Regular-interval connections to the same host (beaconing — check duration vs packet count)",
+            "Disproportionately large byte count from internal host to external IP (exfiltration)",
+            "Many connections to different external IPs from one internal host (scanning or DGA)",
+            "Connections on ports 445, 135, 3389, 5985 between internal hosts (lateral movement)",
+            "Single conversation with very high packet count but low bytes (keep-alive / C2 heartbeat)",
+        ],
+        "corroboration": {
+            "dns_check": "Run network_dns_queries to resolve external IPs to domains.",
+            "http_check": "Run network_http_hosts for HTTP-level detail on suspicious conversations.",
+            "process_check": "Correlate IPs with netscan results if memory dump available.",
+        },
+        "field_notes": {
+            "Bytes A->B / B->A": "Asymmetric transfers suggest exfiltration (large A->B to external) or download (large B->A).",
+            "Duration": "Long-duration conversations with regular packets = beaconing.",
+        },
+    },
+
     # ─── YARA ────────────────────────────────────────────────────────────
     "yara_scan": {
         "caveats": [

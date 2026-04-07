@@ -16,12 +16,17 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 from typing import Annotated, Literal
 
 from mcp.server.fastmcp import FastMCP
 from pydantic import Field
 
-from guardrails import safe_exec, truncate_output, validate_evidence_path
+from guardrails import safe_exec, get_session_path, truncate_output, validate_evidence_path
+
+# Add parent dir to path so we can import from agents/
+sys.path.insert(0, str(os.path.join(os.path.dirname(__file__), "..")))
+from agents.forensic_knowledge import TOOL_KNOWLEDGE
 
 # ---------------------------------------------------------------------------
 # Server setup
@@ -39,6 +44,26 @@ mcp = FastMCP(
 
 # Whether to route commands through WSL2 (Windows host) or run natively (Linux)
 WSL_EXEC = os.environ.get("SIFT_WSL_EXEC", "true").lower() == "true"
+
+
+def _enrich_result(result: dict, tool_key: str) -> dict:
+    """Attach forensic domain knowledge to a tool result.
+
+    Adds caveats, anomaly indicators, corroboration suggestions, and field
+    notes from forensic_knowledge.py. This is injected at the point of use
+    so Claude sees the guidance right when interpreting the output.
+    """
+    fk = TOOL_KNOWLEDGE.get(tool_key)
+    if not fk:
+        return result
+    result["forensic_context"] = {
+        "tool": tool_key,
+        "caveats": fk.get("caveats", []),
+        "anomaly_indicators": fk.get("anomaly_indicators", []),
+        "corroboration": fk.get("corroboration", {}),
+        "field_notes": fk.get("field_notes", {}),
+    }
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -65,7 +90,7 @@ async def volatility_run(
     memory_dump: Annotated[str, Field(description="Path to memory dump file (.vmem, .raw, .dmp, .lime)")],
     plugin: Annotated[str, Field(description=f"Volatility plugin to run. Available: {', '.join(VOLATILITY_PLUGINS)}")],
     pid: Annotated[int | None, Field(description="Filter by process ID")] = None,
-    output_format: Annotated[Literal["json", "csv", "text"], Field(description="Output format")] = "json",
+    output_format: Annotated[Literal["csv", "json", "text"], Field(description="Output format (CSV recommended — ~50% fewer tokens than JSON)")] = "csv",
 ) -> dict:
     """Run a Volatility 3 plugin against a memory dump.
 
@@ -100,7 +125,7 @@ async def volatility_run(
         except json.JSONDecodeError:
             result["parsed"] = None
 
-    return truncate_output(result)
+    return _enrich_result(truncate_output(result), plugin)
 
 
 # ---------------------------------------------------------------------------
@@ -122,7 +147,7 @@ async def disk_partitions(
         evidence_files=[image_path],
         wsl_exec=WSL_EXEC,
     )
-    return result
+    return _enrich_result(result, "disk_partitions")
 
 
 @mcp.tool()
@@ -153,7 +178,7 @@ async def disk_list_files(
         evidence_files=[image_path],
         wsl_exec=WSL_EXEC,
     )
-    return truncate_output(result)
+    return _enrich_result(truncate_output(result), "disk_list_files")
 
 
 @mcp.tool()
@@ -320,7 +345,7 @@ async def network_pcap_info(
         evidence_files=[pcap_path],
         wsl_exec=WSL_EXEC,
     )
-    return result
+    return _enrich_result(result, "network_pcap_info")
 
 
 @mcp.tool()
@@ -346,7 +371,101 @@ async def network_tshark_filter(
         evidence_files=[pcap_path],
         wsl_exec=WSL_EXEC,
     )
-    return truncate_output(result)
+    return _enrich_result(truncate_output(result), "network_tshark_filter")
+
+
+# ---------------------------------------------------------------------------
+# DEDICATED NETWORK ANALYSIS — typed tools for common forensic queries
+# ---------------------------------------------------------------------------
+
+@mcp.tool()
+async def network_dns_queries(
+    pcap_path: Annotated[str, Field(description="Path to PCAP/PCAPNG file")],
+    max_results: Annotated[int, Field(description="Maximum DNS queries to return")] = 2000,
+) -> dict:
+    """Extract all DNS queries from a PCAP for DGA and tunneling detection.
+
+    Returns queried domain names with source IPs and query types.
+    Useful for detecting DGA domains, DNS tunneling (TXT records),
+    and C2 domain lookups.
+    """
+    args = [
+        "-r", pcap_path,
+        "-Y", "dns.flags.response == 0",
+        "-T", "fields",
+        "-e", "ip.src",
+        "-e", "dns.qry.name",
+        "-e", "dns.qry.type",
+        "-E", "header=y",
+        "-E", "separator=\t",
+        "-c", str(max_results),
+    ]
+    result = await safe_exec(
+        "tshark", args,
+        evidence_files=[pcap_path],
+        wsl_exec=WSL_EXEC,
+    )
+    return _enrich_result(truncate_output(result), "network_dns_queries")
+
+
+@mcp.tool()
+async def network_http_hosts(
+    pcap_path: Annotated[str, Field(description="Path to PCAP/PCAPNG file")],
+    max_results: Annotated[int, Field(description="Maximum HTTP requests to return")] = 2000,
+) -> dict:
+    """Extract HTTP request details from a PCAP to surface C2 URLs.
+
+    Returns source IP, HTTP method, host header, URI, and User-Agent.
+    Useful for finding C2 callbacks, data exfiltration, and suspicious
+    User-Agent strings (Metasploit, Empire, Cobalt Strike defaults).
+    """
+    args = [
+        "-r", pcap_path,
+        "-Y", "http.request",
+        "-T", "fields",
+        "-e", "ip.src",
+        "-e", "ip.dst",
+        "-e", "http.request.method",
+        "-e", "http.host",
+        "-e", "http.request.uri",
+        "-e", "http.user_agent",
+        "-E", "header=y",
+        "-E", "separator=\t",
+        "-c", str(max_results),
+    ]
+    result = await safe_exec(
+        "tshark", args,
+        evidence_files=[pcap_path],
+        wsl_exec=WSL_EXEC,
+    )
+    return _enrich_result(truncate_output(result), "network_http_hosts")
+
+
+@mcp.tool()
+async def network_connections_summary(
+    pcap_path: Annotated[str, Field(description="Path to PCAP/PCAPNG file")],
+    max_results: Annotated[int, Field(description="Maximum conversations to return")] = 500,
+) -> dict:
+    """Summarize network conversations from a PCAP for beaconing detection.
+
+    Returns IP conversation statistics: endpoints, packet counts, byte
+    counts, and duration. Useful for detecting beaconing (regular-interval
+    callbacks), large data transfers (exfiltration), and lateral movement.
+    """
+    # tshark -z conv,ip gives conversation statistics
+    # We use -q for quiet (stats only) and parse the output
+    args = [
+        "-r", pcap_path,
+        "-q",
+        "-z", "conv,ip",
+    ]
+    result = await safe_exec(
+        "tshark", args,
+        evidence_files=[pcap_path],
+        timeout=300,
+        wsl_exec=WSL_EXEC,
+    )
+    return _enrich_result(truncate_output(result), "network_connections_summary")
 
 
 # ---------------------------------------------------------------------------
@@ -371,7 +490,7 @@ async def yara_scan(
         timeout=600,
         wsl_exec=WSL_EXEC,
     )
-    return result
+    return _enrich_result(result, "yara_scan")
 
 
 # ---------------------------------------------------------------------------
@@ -540,7 +659,7 @@ async def hash_evidence(
         evidence_files=[file_path],
         wsl_exec=WSL_EXEC,
     )
-    return result
+    return _enrich_result(result, "hash_evidence")
 
 
 # ---------------------------------------------------------------------------
@@ -580,7 +699,7 @@ async def extract_strings(
         evidence_files=[file_path],
         wsl_exec=WSL_EXEC,
     )
-    return truncate_output(result)
+    return _enrich_result(truncate_output(result), "extract_strings")
 
 
 # ---------------------------------------------------------------------------
@@ -617,6 +736,88 @@ async def ewf_verify(
         wsl_exec=WSL_EXEC,
     )
     return result
+
+
+# ---------------------------------------------------------------------------
+# SESSION DATA SANDBOXING — query into large tool outputs
+# ---------------------------------------------------------------------------
+
+@mcp.tool()
+async def session_read(
+    session_id: Annotated[str, Field(description="Session ID from a previous tool response (shown when output was truncated)")],
+    start_line: Annotated[int, Field(description="Line number to start reading from (1-based)")] = 1,
+    count: Annotated[int, Field(description="Number of lines to read")] = 200,
+) -> dict:
+    """Read a range of lines from a sandboxed session file.
+
+    When a tool's output exceeds the context limit, the full output is saved
+    to a session file. Use this tool to read specific sections without
+    overloading the context window.
+    """
+    path = get_session_path(session_id)
+    if not path:
+        return {"error": f"Session '{session_id}' not found or invalid."}
+
+    with open(path, "r", encoding="utf-8", errors="replace") as f:
+        all_lines = f.readlines()
+
+    total = len(all_lines)
+    # Convert to 0-based index
+    start_idx = max(0, start_line - 1)
+    end_idx = min(total, start_idx + count)
+    selected = all_lines[start_idx:end_idx]
+
+    return {
+        "session_id": session_id,
+        "start_line": start_idx + 1,
+        "end_line": end_idx,
+        "total_lines": total,
+        "lines_returned": len(selected),
+        "content": "".join(selected),
+    }
+
+
+@mcp.tool()
+async def session_search(
+    session_id: Annotated[str, Field(description="Session ID from a previous tool response")],
+    pattern: Annotated[str, Field(description="Search pattern (case-insensitive substring match, or regex if regex=True)")],
+    regex: Annotated[bool, Field(description="Treat pattern as regex")] = False,
+    max_results: Annotated[int, Field(description="Maximum matching lines to return")] = 50,
+) -> dict:
+    """Search within a sandboxed session file for matching lines.
+
+    Returns matching lines with their line numbers so you can use
+    session_read to get surrounding context.
+    """
+    path = get_session_path(session_id)
+    if not path:
+        return {"error": f"Session '{session_id}' not found or invalid."}
+
+    if regex:
+        try:
+            compiled = re.compile(pattern, re.IGNORECASE)
+        except re.error as e:
+            return {"error": f"Invalid regex: {e}"}
+        match_fn = compiled.search
+    else:
+        pat_lower = pattern.lower()
+        match_fn = lambda line: pat_lower in line.lower()
+
+    matches = []
+    with open(path, "r", encoding="utf-8", errors="replace") as f:
+        for i, line in enumerate(f, 1):
+            if match_fn(line):
+                matches.append({"line_number": i, "content": line.rstrip("\n")})
+                if len(matches) >= max_results:
+                    break
+
+    return {
+        "session_id": session_id,
+        "pattern": pattern,
+        "match_count": len(matches),
+        "truncated": len(matches) >= max_results,
+        "matches": matches,
+    }
 
 
 # ---------------------------------------------------------------------------

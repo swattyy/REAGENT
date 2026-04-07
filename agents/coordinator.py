@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from datetime import datetime, timezone
 
 from agents.models import (
@@ -29,6 +30,8 @@ from agents.playbooks import PLAYBOOKS
 from core.evidence import detect_evidence_type
 from core.self_correct import ToolResult, get_alternative_approach, should_retry
 from mcp_server.guardrails import safe_exec
+
+COMPLETION_PROMISE = "<promise>TASK_COMPLETE</promise>"
 
 
 MAX_RETRIES_PER_STEP = 3
@@ -87,6 +90,28 @@ async def run_tool(tool_name: str, evidence_path: str, args: dict) -> dict:
             for f in args["fields"].split(","):
                 exec_args += ["-e", f.strip()]
         return await safe_exec("tshark", exec_args, evidence_files=[evidence_path], wsl_exec=False)
+
+    elif tool_name == "network_dns_queries":
+        exec_args = [
+            "-r", evidence_path, "-Y", "dns.flags.response == 0",
+            "-T", "fields", "-e", "ip.src", "-e", "dns.qry.name", "-e", "dns.qry.type",
+            "-E", "header=y", "-E", "separator=\t", "-c", str(args.get("max_results", 2000)),
+        ]
+        return await safe_exec("tshark", exec_args, evidence_files=[evidence_path], wsl_exec=False)
+
+    elif tool_name == "network_http_hosts":
+        exec_args = [
+            "-r", evidence_path, "-Y", "http.request",
+            "-T", "fields", "-e", "ip.src", "-e", "ip.dst",
+            "-e", "http.request.method", "-e", "http.host",
+            "-e", "http.request.uri", "-e", "http.user_agent",
+            "-E", "header=y", "-E", "separator=\t", "-c", str(args.get("max_results", 2000)),
+        ]
+        return await safe_exec("tshark", exec_args, evidence_files=[evidence_path], wsl_exec=False)
+
+    elif tool_name == "network_connections_summary":
+        exec_args = ["-r", evidence_path, "-q", "-z", "conv,ip"]
+        return await safe_exec("tshark", exec_args, evidence_files=[evidence_path], timeout=300, wsl_exec=False)
 
     elif tool_name == "search_evidence_strings":
         # Tier 3 fallback — run strings search via safe_exec
@@ -337,6 +362,223 @@ class Coordinator:
         ))
         return findings
 
+    # ------------------------------------------------------------------
+    # Disk finding extractors
+    # ------------------------------------------------------------------
+
+    _SUSPICIOUS_PATHS = re.compile(
+        r"(?i)([/\\]temp[/\\]|[/\\]tmp[/\\]|[/\\]appdata[/\\]local[/\\]temp[/\\]|[/\\]programdata[/\\]|"
+        r"[/\\]recycle|[/\\]windows[/\\]fonts[/\\]|[/\\]perflogs[/\\]|/dev/shm/)",
+    )
+    _SUSPICIOUS_EXTS = re.compile(
+        r"(?i)\.(exe|dll|ps1|bat|cmd|vbs|js|hta|scr|com|pif|msi|jar|py|sh)$",
+    )
+    _STAGING_EXTS = re.compile(r"(?i)\.(rar|zip|7z|tar|gz|cab)$")
+    _DOUBLE_EXT = re.compile(r"(?i)\.\w{2,5}\.(exe|scr|com|pif|bat|cmd)$")
+
+    def _extract_findings_from_disk_files(self, stdout: str, tool_run_id: str) -> list[Finding]:
+        """Parse fls output and flag suspicious file paths."""
+        findings = []
+        for line in stdout.strip().split("\n"):
+            line = line.strip()
+            if not line:
+                continue
+
+            # Deleted file flag
+            is_deleted = line.startswith("*") or "* " in line[:5]
+
+            # Check for suspicious locations + executables
+            if self._SUSPICIOUS_PATHS.search(line) and self._SUSPICIOUS_EXTS.search(line):
+                findings.append(Finding(
+                    title=f"Executable in suspicious path{' (DELETED)' if is_deleted else ''}",
+                    description=line.strip(),
+                    confidence=Confidence.INFERRED,
+                    tool_used="disk_list_files",
+                    raw_output=line,
+                    mitre_attack=["T1059"],
+                ))
+
+            # Double extensions
+            if self._DOUBLE_EXT.search(line):
+                findings.append(Finding(
+                    title=f"Double extension file{' (DELETED)' if is_deleted else ''}",
+                    description=f"Possible masquerading: {line.strip()}",
+                    confidence=Confidence.INFERRED,
+                    tool_used="disk_list_files",
+                    raw_output=line,
+                    mitre_attack=["T1036.007"],
+                ))
+
+            # Data staging archives in user dirs
+            if self._STAGING_EXTS.search(line) and re.search(r"(?i)(Users|home)", line):
+                findings.append(Finding(
+                    title=f"Archive in user directory{' (DELETED)' if is_deleted else ''}",
+                    description=f"Possible data staging: {line.strip()}",
+                    confidence=Confidence.UNCERTAIN,
+                    tool_used="disk_list_files",
+                    raw_output=line,
+                    mitre_attack=["T1074.001"],
+                ))
+
+        return findings
+
+    def _extract_findings_from_deleted_files(self, stdout: str, tool_run_id: str) -> list[Finding]:
+        """Flag deleted executables and archives."""
+        findings = []
+        for line in stdout.strip().split("\n"):
+            line = line.strip()
+            if not line:
+                continue
+            if self._SUSPICIOUS_EXTS.search(line):
+                findings.append(Finding(
+                    title=f"Deleted executable: {line.split('/')[-1].split(':')[0].strip()}",
+                    description=f"Deleted file may contain malware or attacker tools: {line}",
+                    confidence=Confidence.INFERRED,
+                    tool_used="disk_list_files",
+                    tool_args={"deleted_only": True},
+                    raw_output=line,
+                    mitre_attack=["T1070.004"],
+                ))
+            if self._STAGING_EXTS.search(line):
+                findings.append(Finding(
+                    title=f"Deleted archive: {line.split('/')[-1].split(':')[0].strip()}",
+                    description=f"Deleted archive may indicate data staging/exfiltration cleanup: {line}",
+                    confidence=Confidence.UNCERTAIN,
+                    tool_used="disk_list_files",
+                    tool_args={"deleted_only": True},
+                    raw_output=line,
+                    mitre_attack=["T1070.004", "T1074.001"],
+                ))
+        return findings
+
+    # ------------------------------------------------------------------
+    # Network finding extractors
+    # ------------------------------------------------------------------
+
+    _DGA_PATTERN = re.compile(r"^[a-z0-9]{15,}\.(com|net|org|info|biz|xyz|top|tk|pw|cc)$", re.IGNORECASE)
+    _SUSPICIOUS_TLDS = re.compile(r"\.(tk|pw|cc|top|xyz|club|work|date|bid|stream|gdn)$", re.IGNORECASE)
+
+    def _extract_findings_from_dns(self, stdout: str, tool_run_id: str) -> list[Finding]:
+        """Parse DNS query output and flag DGA/tunneling indicators."""
+        findings = []
+        seen_domains = set()
+        for line in stdout.strip().split("\n"):
+            parts = line.split("\t")
+            if len(parts) < 2:
+                continue
+            domain = parts[1].strip() if len(parts) > 1 else ""
+            qtype = parts[2].strip() if len(parts) > 2 else ""
+            if not domain or domain in seen_domains:
+                continue
+            seen_domains.add(domain)
+
+            # DGA detection — long random-looking domain
+            if self._DGA_PATTERN.match(domain):
+                findings.append(Finding(
+                    title=f"Possible DGA domain: {domain}",
+                    description=f"High-entropy domain queried from {parts[0].strip()}",
+                    confidence=Confidence.INFERRED,
+                    tool_used="network_dns_queries",
+                    raw_output=line,
+                    mitre_attack=["T1568.002"],
+                ))
+
+            # Suspicious TLD
+            elif self._SUSPICIOUS_TLDS.search(domain):
+                findings.append(Finding(
+                    title=f"Query to suspicious TLD: {domain}",
+                    description=f"Domain with suspicious TLD queried from {parts[0].strip()}",
+                    confidence=Confidence.UNCERTAIN,
+                    tool_used="network_dns_queries",
+                    raw_output=line,
+                    mitre_attack=["T1071.004"],
+                ))
+
+            # DNS TXT queries — tunneling indicator
+            if qtype in ("16", "TXT"):
+                findings.append(Finding(
+                    title=f"DNS TXT query: {domain}",
+                    description=f"TXT record query may indicate DNS tunneling from {parts[0].strip()}",
+                    confidence=Confidence.INFERRED,
+                    tool_used="network_dns_queries",
+                    raw_output=line,
+                    mitre_attack=["T1071.004"],
+                ))
+
+        return findings
+
+    _SUSPICIOUS_UAS = re.compile(
+        r"(?i)(mozilla/4\.0\s*$|msie\s+[567]\.|python-requests|curl/|wget/|"
+        r"powershell|java/|go-http-client|meterpreter|cobalt)",
+    )
+
+    def _extract_findings_from_http(self, stdout: str, tool_run_id: str) -> list[Finding]:
+        """Parse HTTP traffic and flag C2/exfil indicators."""
+        findings = []
+        for line in stdout.strip().split("\n"):
+            parts = line.split("\t")
+            if len(parts) < 4:
+                continue
+            src_ip = parts[0].strip()
+            dst_ip = parts[1].strip() if len(parts) > 1 else ""
+            method = parts[2].strip() if len(parts) > 2 else ""
+            host = parts[3].strip() if len(parts) > 3 else ""
+            uri = parts[4].strip() if len(parts) > 4 else ""
+            ua = parts[5].strip() if len(parts) > 5 else ""
+
+            # Suspicious User-Agent
+            if ua and self._SUSPICIOUS_UAS.search(ua):
+                findings.append(Finding(
+                    title=f"Suspicious User-Agent to {host}",
+                    description=f"{src_ip} → {dst_ip} {method} {host}{uri} UA: {ua[:100]}",
+                    confidence=Confidence.INFERRED,
+                    tool_used="network_http_hosts",
+                    raw_output=line,
+                    mitre_attack=["T1071.001"],
+                ))
+
+            # POST to external IP (no domain)
+            if method == "POST" and re.match(r"\d+\.\d+\.\d+\.\d+", host):
+                findings.append(Finding(
+                    title=f"HTTP POST to raw IP: {host}",
+                    description=f"{src_ip} POSTed to {host}{uri} — possible C2 or exfiltration",
+                    confidence=Confidence.INFERRED,
+                    tool_used="network_http_hosts",
+                    raw_output=line,
+                    mitre_attack=["T1041"],
+                ))
+
+        return findings
+
+    # ------------------------------------------------------------------
+    # Completion verification
+    # ------------------------------------------------------------------
+
+    def _verify_completion(self, playbook: list[dict]) -> tuple[bool, list[str]]:
+        """Verify all investigation goals are met before declaring complete.
+
+        Returns (is_complete, list_of_issues).
+        """
+        issues = []
+
+        # Check all playbook steps were attempted
+        steps_attempted = {tr.step_index for tr in self.report.tools_run}
+        for i, step in enumerate(playbook):
+            if i not in steps_attempted and step.get("on_empty") != "abort":
+                issues.append(f"Step '{step['name']}' was never attempted")
+
+        # Check for unresolved errors
+        if self.report.errors:
+            critical = [e for e in self.report.errors if "abort" in e.lower() or "failed" in e.lower()]
+            if critical:
+                issues.append(f"{len(critical)} critical error(s): {critical[0][:100]}")
+
+        # Check findings were extracted (at least for non-trivial investigations)
+        if len(self.report.tools_run) >= 3 and not self.report.findings:
+            issues.append("No findings extracted despite multiple tool runs")
+
+        return len(issues) == 0, issues
+
     async def investigate(self, evidence_path: str) -> InvestigationReport:
         """Run a full investigation on an evidence file.
 
@@ -363,13 +605,15 @@ class Coordinator:
                 )
                 stdout = result.get("stdout", "")
 
+                # --- Extract findings based on tool type ---
+                new_findings: list[Finding] = []
+
                 if step["tool"] == "volatility_run":
                     plugin = step["args"].get("plugin", "")
 
                     if plugin in ("windows.psscan", "windows.pslist", "windows.pstree"):
                         new_findings = self._extract_findings_from_psscan(stdout, tool_run_id)
                         for f in new_findings:
-                            self.report.add_finding(f, tool_run_id=tool_run_id)
                             if "PID" in f.description:
                                 try:
                                     pid = f.description.split("PID ")[1].split(",")[0].strip(")")
@@ -379,13 +623,24 @@ class Coordinator:
 
                     elif plugin in ("windows.netscan", "windows.netstat"):
                         new_findings = self._extract_findings_from_netscan(stdout, suspicious_pids, tool_run_id)
-                        for f in new_findings:
-                            self.report.add_finding(f, tool_run_id=tool_run_id)
 
                     elif plugin == "windows.malfind":
                         new_findings = self._extract_findings_from_malfind(stdout, tool_run_id)
-                        for f in new_findings:
-                            self.report.add_finding(f, tool_run_id=tool_run_id)
+
+                elif step["tool"] == "disk_list_files":
+                    if step["args"].get("deleted_only"):
+                        new_findings = self._extract_findings_from_deleted_files(stdout, tool_run_id)
+                    else:
+                        new_findings = self._extract_findings_from_disk_files(stdout, tool_run_id)
+
+                elif step["tool"] == "network_dns_queries":
+                    new_findings = self._extract_findings_from_dns(stdout, tool_run_id)
+
+                elif step["tool"] == "network_http_hosts":
+                    new_findings = self._extract_findings_from_http(stdout, tool_run_id)
+
+                for f in new_findings:
+                    self.report.add_finding(f, tool_run_id=tool_run_id)
 
                 self._write_progress(step_index, step["name"], "completed")
 
@@ -393,7 +648,25 @@ class Coordinator:
                 self.report.errors.append(f"Step '{step['name']}' failed: {str(e)}")
                 self._write_progress(step_index, step["name"], "error")
 
+        # Completion verification
+        is_complete, issues = self._verify_completion(playbook)
         self.report.completed_at = datetime.now(timezone.utc)
-        self._write_progress(len(playbook), "complete", "completed")
+
+        if is_complete:
+            completion_status = "verified_complete"
+        else:
+            completion_status = f"incomplete: {'; '.join(issues)}"
+            self.report.errors.extend(issues)
+
+        self._write_progress(len(playbook), "complete", completion_status)
 
         return self.report
+
+    @property
+    def completion_promise(self) -> str | None:
+        """Return the completion promise string only if investigation verified complete."""
+        if self.report.completed_at and not any(
+            "never attempted" in e or "critical error" in e for e in self.report.errors
+        ):
+            return COMPLETION_PROMISE
+        return None

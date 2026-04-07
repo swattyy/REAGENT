@@ -19,6 +19,7 @@ import hashlib
 import json
 import os
 import time
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
@@ -280,28 +281,34 @@ class AuditLogger:
 
 
 # ---------------------------------------------------------------------------
-# OUTPUT TRUNCATION — standardized across all MCP tools
+# OUTPUT TRUNCATION + SESSION-BASED DATA SANDBOXING
 # ---------------------------------------------------------------------------
 
 MAX_OUTPUT_BYTES = 10_000  # ~2500 tokens
+SESSION_DIR: str = os.environ.get("SESSION_DIR", "./sessions")
 
 
 def truncate_output(result: dict, max_bytes: int = MAX_OUTPUT_BYTES) -> dict:
-    """Standardize tool output with truncation metadata.
+    """Standardize tool output with truncation and session sandboxing.
 
-    Every tool return gets: truncated, total_lines, returned_lines.
-    Caps stdout at max_bytes to prevent context window overload.
+    When output exceeds max_bytes, the full output is written to a session
+    file. The LLM gets the truncated preview plus a session_id it can use
+    with session_read / session_search to query the full data.
     """
     stdout = result.get("stdout", "")
     all_lines = stdout.split("\n")
     total_lines = len(all_lines)
 
     if len(stdout.encode("utf-8", errors="replace")) > max_bytes:
+        # Write full output to session file
+        session_id = uuid.uuid4().hex[:12]
+        session_path = _write_session_file(session_id, stdout)
+
         # Truncate to max_bytes, keeping whole lines
         truncated_lines = []
         current_size = 0
         for line in all_lines:
-            line_size = len(line.encode("utf-8", errors="replace")) + 1  # +1 for \n
+            line_size = len(line.encode("utf-8", errors="replace")) + 1
             if current_size + line_size > max_bytes:
                 break
             truncated_lines.append(line)
@@ -309,12 +316,36 @@ def truncate_output(result: dict, max_bytes: int = MAX_OUTPUT_BYTES) -> dict:
 
         result["stdout"] = "\n".join(truncated_lines)
         result["truncated"] = True
+        result["session_id"] = session_id
+        result["session_hint"] = (
+            f"Full output ({total_lines} lines) saved to session {session_id}. "
+            "Use session_read or session_search to query the complete data."
+        )
     else:
         result["truncated"] = False
 
     result["total_lines"] = total_lines
     result["returned_lines"] = len(result["stdout"].split("\n"))
     return result
+
+
+def _write_session_file(session_id: str, content: str) -> str:
+    """Write content to a session file and return the path."""
+    os.makedirs(SESSION_DIR, exist_ok=True)
+    path = os.path.join(SESSION_DIR, f"{session_id}.txt")
+    with open(path, "w", encoding="utf-8", errors="replace") as f:
+        f.write(content)
+    return path
+
+
+def get_session_path(session_id: str) -> str | None:
+    """Get the path to a session file, or None if it doesn't exist."""
+    if not session_id or not session_id.isalnum():
+        return None
+    path = os.path.join(SESSION_DIR, f"{session_id}.txt")
+    if os.path.isfile(path):
+        return path
+    return None
 
 
 # Global audit logger instance
