@@ -69,7 +69,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
               RE
             </div>
             <div>
-              <div className="text-sm font-bold text-foreground tracking-wide">REAGENT</div>
+              <div className="text-sm font-bold tracking-wide gradient-title">REAGENT</div>
               <div className="text-[10px] font-medium uppercase tracking-[0.15em] text-muted-foreground">
                 DFIR Agent
               </div>
@@ -116,14 +116,19 @@ export function AppLayout({ children }: { children: ReactNode }) {
       </Sidebar>
 
       <SidebarInset>
-        <header className="flex h-12 items-center gap-2 border-b border-border/50 px-5">
+        {/* Ambient background blobs */}
+        <div className="ambient-blob ambient-blob-1" />
+        <div className="ambient-blob ambient-blob-2" />
+        <div className="ambient-blob ambient-blob-3" />
+
+        <header className="flex h-12 items-center gap-2 border-b border-border/50 px-5 relative z-10">
           <SidebarTrigger className="-ml-1" />
           <Separator orientation="vertical" className="mr-2 h-4" />
           <span className="text-xs font-medium uppercase tracking-widest text-muted-foreground">
             {location.pathname === '/live' ? 'Live Investigation' : 'Investigation Report'}
           </span>
         </header>
-        <main className="flex-1 overflow-y-auto overflow-x-hidden min-w-0">
+        <main className="flex-1 overflow-y-auto overflow-x-hidden min-w-0 relative z-10">
           {children}
         </main>
       </SidebarInset>

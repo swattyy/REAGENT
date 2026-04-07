@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Wrench, Search, ShieldCheck, XCircle, Wifi, WifiOff, ChevronRight } from 'lucide-react'
+import { Wrench, Search, ShieldCheck, XCircle, WifiOff, ChevronRight } from 'lucide-react'
 
 interface ToolCallEvent {
   type: 'tool_call'
@@ -198,8 +198,20 @@ export function LiveDashboard() {
               : 'text-muted-foreground border-border bg-secondary/50'
           }`}
         >
-          {connected ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
-          {connected ? 'Live — Receiving Events' : 'Demo — SRL-2018 Investigation'}
+          {connected ? (
+            <>
+              <span className="relative flex h-2 w-2">
+                <span className="absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75 pulse-live" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+              </span>
+              Live — Receiving Events
+            </>
+          ) : (
+            <>
+              <WifiOff className="h-3 w-3" />
+              Demo — SRL-2018 Investigation
+            </>
+          )}
         </Badge>
         <span className="font-mono text-base font-medium tracking-[0.2em] text-muted-foreground tabular-nums">{elapsed}</span>
       </div>
@@ -347,7 +359,7 @@ function FeedItem({ event }: { event: InvestigationEvent }) {
       <span className="font-mono text-[11px] text-muted-foreground pt-0.5 shrink-0">{ts}</span>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
-          <div className={`h-1.5 w-1.5 rounded-full shrink-0 ${event.success ? 'bg-emerald-400' : 'bg-red-400'}`} />
+          <div className={`h-1.5 w-1.5 rounded-full shrink-0 ${event.success ? 'bg-emerald-400' : 'bg-red-400 pulse-live'}`} />
           <span className="text-sm font-semibold text-foreground">{event.tool}</span>
         </div>
         <div className="font-mono text-xs text-muted-foreground truncate">{event.args}</div>

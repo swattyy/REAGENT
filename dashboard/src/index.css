@@ -156,3 +156,79 @@
     box-shadow: 0 0 20px oklch(0.63 0.2 25 / 0.15), 0 0 4px oklch(0.63 0.2 25 / 0.1);
   }
 }
+
+/* Animated gradient text — portfolio design system */
+@keyframes gradient-shift {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+@layer utilities {
+  .gradient-title {
+    background: linear-gradient(270deg, #fafafa 0%, #06b6d4 30%, #8b5cf6 60%, #06b6d4 80%, #fafafa 100%);
+    background-size: 300% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation: gradient-shift 8s ease infinite;
+  }
+}
+
+/* Ambient background blobs */
+@keyframes blob-drift-1 {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  33% { transform: translate(60px, -40px) scale(1.15); }
+  66% { transform: translate(-30px, 50px) scale(0.9); }
+}
+@keyframes blob-drift-2 {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  33% { transform: translate(-50px, 30px) scale(1.1); }
+  66% { transform: translate(40px, -60px) scale(0.95); }
+}
+@keyframes blob-drift-3 {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  33% { transform: translate(30px, 50px) scale(1.2); }
+  66% { transform: translate(-60px, -20px) scale(0.85); }
+}
+
+.ambient-blob {
+  position: fixed;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 0;
+  filter: blur(140px);
+}
+.ambient-blob-1 {
+  top: 8%;
+  right: 15%;
+  width: 500px;
+  height: 500px;
+  background: oklch(0.55 0.15 260 / 0.04);
+  animation: blob-drift-1 25s ease-in-out infinite;
+}
+.ambient-blob-2 {
+  bottom: 15%;
+  left: 10%;
+  width: 450px;
+  height: 450px;
+  background: oklch(0.72 0.15 195 / 0.035);
+  animation: blob-drift-2 30s ease-in-out infinite;
+}
+.ambient-blob-3 {
+  top: 50%;
+  right: 30%;
+  width: 400px;
+  height: 400px;
+  background: oklch(0.65 0.2 300 / 0.025);
+  animation: blob-drift-3 22s ease-in-out infinite;
+}
+
+/* Live pulse dot */
+@keyframes pulse-live {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+.pulse-live {
+  animation: pulse-live 2s ease-in-out infinite;
+}
