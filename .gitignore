@@ -30,8 +30,17 @@ test_data/*.dd
 test_data/*.E01
 test_data/*.vmem
 test_data/*.pcap
+test_data/*.pcapng
 test_data/*.img
+test_data/*.mem
+test_data/*.zip
 test_data/*.7z
+
+# Session sandbox files
+sessions/
+
+# Knowledge base (regenerated per-run)
+knowledge.db
 
 # Logs (generated at runtime)
 logs/*.log
