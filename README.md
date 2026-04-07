@@ -4,7 +4,7 @@
 
 An autonomous digital forensics and incident response agent that investigates memory dumps, disk images, and network captures end-to-end. Claude Code reasons like a senior analyst — triaging evidence, chaining tools, self-correcting across three tiers of fallback, and correlating findings across cases — while a custom MCP server enforces architectural guardrails that no prompt can bypass.
 
-**15 findings across 2 cases. 0 false positives. 0 hallucinations. 16/16 YARA validated. 113 tests passing.**
+**15 findings across 2 cases. 0 false positives. 0 hallucinations. 16/16 YARA validated. 27 MCP tools. 113 tests passing.**
 
 ## Architecture
 
@@ -95,7 +95,7 @@ Full reports: [`docs/investigation_report.md`](docs/investigation_report.md) | [
 
 ```bash
 # 1. Clone and build
-git clone https://github.com/SkylerLWatson/FIND-EVIL.git
+git clone https://github.com/swattyy/FIND-EVIL.git
 cd FIND-EVIL
 docker compose up -d
 
