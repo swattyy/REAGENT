@@ -40,6 +40,7 @@ export interface FindingEvent {
 export type LiveEvent = ToolCallEvent | FindingEvent
 
 const CASE_INDEX = [
+  { id: 'ctu13-scenario1', name: 'CTU-13 Scenario 1: Neris Botnet' },
   { id: 'srl-2018', name: 'SRL-2018: Metasploit Intrusion' },
   { id: 'nromanoff-win7', name: 'nromanoff: Coreflood / Spinlock RAT' },
 ]

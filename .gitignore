@@ -48,4 +48,5 @@ logs/*.json
 logs/*.jsonl
 
 # Cases (generated per-investigation)
-cases/
+/cases/
+!dashboard/public/cases/

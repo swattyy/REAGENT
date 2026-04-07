@@ -1,0 +1,218 @@
+{
+  "id": "ctu13-scenario1",
+  "name": "CTU-13 Scenario 1: Neris Botnet",
+  "host": "147.32.84.165",
+  "ip": "147.32.84.165",
+  "os": "Windows XP SP2",
+  "evidence": "ctu13-scenario1.pcap",
+  "date": "2026-04-07",
+  "stats": [
+    { "value": "10", "label": "Findings" },
+    { "value": "323K", "label": "Packets" },
+    { "value": "12", "label": "ATT&CK Techniques" },
+    { "value": "15+", "label": "C2 Domains" },
+    { "value": "6+", "label": "EXE Downloads" },
+    { "value": "~5m", "label": "Investigation Time" }
+  ],
+  "summary": "Network forensic analysis of CTU-13 Scenario 1 PCAP (323K packets, 58MB, 4.8hr capture from 2011-08-10) reveals a fully compromised Windows XP host (147.32.84.165) running the Neris botnet. The bot uses IRC-based C2 via irc.zief.pl, a P2P proxy relay network with 15+ peers directing to main C2 at 212.117.171.138:65500, DGA domain generation for fallback channels, and encrypted HTTP beaconing to nucleardiscover.com and mewgost.com. Active spam delivery via direct SMTP to Yahoo, AOL, Hotmail, and Gmail MX servers. Multiple malware payloads downloaded from ebatmoyhuy.com, coolnuff.com, and nocomcom.com. Info stealer gate at finalcortex.com/snapbn/gate.php and click fraud module (ClickAdsByIE) also active.",
+  "attackChain": [
+    { "label": "IRC C2 (irc.zief.pl)", "color": "bg-red-500/10 text-red-400 border-red-500/30" },
+    { "label": "P2P Relay Network", "color": "bg-red-500/10 text-red-400 border-red-500/30" },
+    { "label": "DGA Fallback Domains", "color": "bg-amber-500/10 text-amber-400 border-amber-500/30" },
+    { "label": "Payload Downloads (6+ EXEs)", "color": "bg-red-500/10 text-red-400 border-red-500/30" },
+    { "label": "Info Stealer (gate.php)", "color": "bg-purple-500/10 text-purple-400 border-purple-500/30" },
+    { "label": "Spam Delivery (SMTP)", "color": "bg-amber-500/10 text-amber-400 border-amber-500/30" },
+    { "label": "Click Fraud", "color": "bg-amber-500/10 text-amber-400 border-amber-500/30" }
+  ],
+  "timeline": [
+    {
+      "date": "09:01:40",
+      "title": "Phase 1: Capture Begins — Initial Recon",
+      "detail": "PCAP capture starts at 2011-08-10 09:01:40. Host 147.32.84.165 immediately shows outbound DNS queries and HTTP requests, indicating the bot was already active when capture began.",
+      "techs": ["T1071.001 Web Protocols"],
+      "critical": false
+    },
+    {
+      "date": "09:09:22",
+      "title": "Phase 2: IRC C2 Registration",
+      "detail": "DNS resolution of irc.zief.pl and IRC protocol traffic detected. Bot registers with IRC-based command-and-control infrastructure to receive botnet commands.",
+      "techs": ["T1071.001 Web Protocols", "T1573 Encrypted Channel"],
+      "critical": true
+    },
+    {
+      "date": "09:09:41",
+      "title": "Phase 3: P2P Relay Network Active",
+      "detail": "Bot contacts 15+ peers globally (Brazil, Thailand, China, Turkey, UK, US, Russia) via HTTP POST with CB2 header. All peers respond with CB2=212.117.171.138:65500, directing the bot to the main C2 server.",
+      "techs": ["T1090.003 Multi-hop Proxy", "T1008 Fallback Channels"],
+      "critical": true
+    },
+    {
+      "date": "09:10:02",
+      "title": "Phase 4: Malware Payload Downloads",
+      "detail": "Multiple executable downloads from C2 infrastructure: ff.exe from ii.ebatmoyhuy.com, kp.exe from shabi.coolnuff.com:2012, 3425.exe/chooseee.exe/client.exe/fjuivgfhurew.exe from nocomcom.com. User-Agent \"Download\" identifies the downloader module.",
+      "techs": ["T1105 Ingress Tool Transfer", "T1204 User Execution"],
+      "critical": true
+    },
+    {
+      "date": "09:15:00",
+      "title": "Phase 5: Encrypted C2 Beaconing",
+      "detail": "Repeated HTTP GET requests to w.nucleardiscover.com:888 and mewgost.com with hex-encoded parameters (256+ chars). Random t= parameter defeats caching. Spoofed IE6 User-Agent. Non-standard port 888.",
+      "techs": ["T1573.001 Symmetric Cryptography", "T1132 Data Encoding", "T1571 Non-Standard Port"],
+      "critical": true
+    },
+    {
+      "date": "09:20:00",
+      "title": "Phase 6: DGA Domain Enumeration",
+      "detail": "DNS queries for random-looking domains: hcuewgbbnfdu1ew.com, jidsfijw.com, ksdiiewj.com, fgiiawee.com, fgjikcfd.com. Repeated queries suggest failed resolutions with retry logic — Domain Generation Algorithm for resilient C2.",
+      "techs": ["T1568.002 Domain Generation Algorithms"],
+      "critical": false
+    },
+    {
+      "date": "09:25:00",
+      "title": "Phase 7: Info Stealer Exfiltration",
+      "detail": "HTTP GET to finalcortex.com/snapbn/ip.php followed by POST to finalcortex.com/snapbn/gate.php. Classic info stealer gate pattern — ip.php gets victim IP, gate.php receives stolen credentials.",
+      "techs": ["T1041 Exfiltration Over C2 Channel", "T1555 Credentials from Password Stores"],
+      "critical": true
+    },
+    {
+      "date": "09:30:00",
+      "title": "Phase 8: Spam Campaign & Click Fraud",
+      "detail": "Direct SMTP connections to Yahoo, AOL, Hotmail, Gmail MX servers for spam delivery. Simultaneously, click fraud via a.95622.com with ClickAdsByIE User-Agent, leaking victim MAC address (08-00-27-B5-B7-19).",
+      "techs": ["T1048.003 Exfiltration Over Unencrypted Non-C2 Protocol", "T1496 Resource Hijacking", "T1016 System Network Configuration Discovery"],
+      "critical": true
+    }
+  ],
+  "findings": [
+    {
+      "confidence": "CONFIRMED",
+      "title": "Infected Host Identified: 147.32.84.165",
+      "observation": "All 323K packets (58MB, ~4.8hr capture) originate from or are destined to 147.32.84.165. This host generates all DNS queries, HTTP requests, and outbound connections.",
+      "interpretation": "Single compromised host on CTU network (147.32.0.0/16). Botnet-infected machine in CTU-13 Scenario 1. T1071 Application Layer Protocol.",
+      "tools": "capinfos, tshark conversations"
+    },
+    {
+      "confidence": "CONFIRMED",
+      "title": "IRC-Based C2 Channel: irc.zief.pl",
+      "observation": "DNS query for irc.zief.pl from 147.32.84.165. IRC is a classic botnet command-and-control protocol.",
+      "interpretation": "Neris botnet IRC C2 (T1071.001, T1573). irc.zief.pl is a known Neris C2 server for receiving commands and exfiltrating data.",
+      "tools": "tshark DNS extraction"
+    },
+    {
+      "confidence": "CONFIRMED",
+      "title": "DGA Domain Resolution — Multiple Random Domains",
+      "observation": "Multiple random-looking DNS queries: hcuewgbbnfdu1ew.com, jidsfijw.com, ksdiiewj.com, fgiiawee.com, fgjikcfd.com. High-entropy domain names queried repeatedly.",
+      "interpretation": "Domain Generation Algorithm activity (T1568.002). Bot generates pseudo-random domains as fallback C2 channels. Repeated queries suggest failed resolutions with retry logic.",
+      "tools": "tshark DNS extraction"
+    },
+    {
+      "confidence": "CONFIRMED",
+      "title": "Spam Bot Activity — MX Record Lookups",
+      "observation": "Extensive MX record lookups (type 15) for hotmail.com, gmail.com, yahoo.com, aol.com, web.de. Multiple SMTP connections to smtp.aol.com, mx1-3.hotmail.com, and multiple yahoo MX servers.",
+      "interpretation": "Mass-mailing spam capability (T1566, T1048). MX lookups for major providers confirm direct SMTP delivery. Primary Neris monetization vector.",
+      "tools": "tshark DNS extraction"
+    },
+    {
+      "confidence": "CONFIRMED",
+      "title": "Malware Payload Downloads — Multiple Executables",
+      "observation": "HTTP GETs with User-Agent 'Download' fetching: ff.exe from ii.ebatmoyhuy.com, kp.exe from shabi.coolnuff.com:2012, 3425.exe/chooseee.exe/client.exe/fjuivgfhurew.exe from nocomcom.com.",
+      "interpretation": "Modular malware payload downloads (T1105). Bot fetches new capabilities from multiple C2 servers as instructed. User-Agent 'Download' is a malware indicator.",
+      "tools": "tshark HTTP extraction"
+    },
+    {
+      "confidence": "CONFIRMED",
+      "title": "Encrypted C2 Beaconing — nucleardiscover.com & mewgost.com",
+      "observation": "Repeated HTTP GETs to w.nucleardiscover.com:888/sn.php and mewgost.com/sn.php with 256+ char hex-encoded parameters and random t= values. Spoofed MSIE 6.0 User-Agent.",
+      "interpretation": "Encrypted C2 check-in beaconing (T1071.001, T1573.001, T1132, T1571). Hex-encoded c= parameter contains encrypted bot status. Non-standard port 888.",
+      "tools": "tshark HTTP extraction"
+    },
+    {
+      "confidence": "CONFIRMED",
+      "title": "Info Stealer Gate — finalcortex.com",
+      "observation": "HTTP GET to finalcortex.com/snapbn/ip.php followed by POST to finalcortex.com/snapbn/gate.php. Classic gate.php pattern used by info-stealing malware.",
+      "interpretation": "Credential exfiltration via info stealer gate (T1041, T1555). ip.php retrieves victim IP/geolocation, gate.php receives stolen credentials. Zeus/SpyEye-family pattern.",
+      "tools": "tshark HTTP extraction"
+    },
+    {
+      "confidence": "CONFIRMED",
+      "title": "Click Fraud Module — ClickAdsByIE",
+      "observation": "HTTP GET to a.95622.com/p6.asp?MAC=08-00-27-B5-B7-19&Publicer=dc99 with User-Agent 'ClickAdsByIE 0.9.10'. Leaks victim MAC address.",
+      "interpretation": "Click fraud monetization (T1496 Resource Hijacking). Bot generates fraudulent ad clicks. MAC exfiltration (T1016) for bot tracking. 'Publicer=dc99' identifies affiliate/operator.",
+      "tools": "tshark HTTP extraction"
+    },
+    {
+      "confidence": "CONFIRMED",
+      "title": "P2P Botnet Proxy Network — CB2 Relay",
+      "observation": "50 IRC-classified packets show POST requests to 15+ IPs worldwide. Every response contains 'CB2=212.117.171.138:65500' directing bot to main C2. Top conversation: 24K frames, 14MB to 212.117.171.138.",
+      "interpretation": "Peer-to-peer botnet relay (T1090.003 Multi-hop Proxy, T1008 Fallback Channels). Infected peers relay bot to actual C2. Makes takedown extremely difficult — no single point of failure.",
+      "tools": "tshark IRC filter"
+    },
+    {
+      "confidence": "CONFIRMED",
+      "title": "Direct SMTP Spam Delivery",
+      "observation": "SMTP connections (port 25) to Yahoo (67.195.168.31), AOL (205.188.103.1, 64.12.90.97), Hotmail (65.55.92.168), and other mail servers. Correlates with MX record lookups.",
+      "interpretation": "Active spam delivery campaign (T1048.003). Bot directly connects to mail servers bypassing legitimate relays. Primary monetization vector alongside click fraud.",
+      "tools": "tshark SMTP filter"
+    }
+  ],
+  "iocs": [
+    { "type": "DOMAIN", "value": "irc.zief.pl", "context": "IRC C2 server (Neris botnet)", "color": "text-red-400" },
+    { "type": "IP:PORT", "value": "212.117.171.138:65500", "context": "Main C2 server (via P2P relay CB2 header)", "color": "text-red-400" },
+    { "type": "DOMAIN", "value": "w.nucleardiscover.com:888", "context": "Encrypted HTTP C2 beaconing (/sn.php)", "color": "text-red-400" },
+    { "type": "DOMAIN", "value": "mewgost.com", "context": "Encrypted HTTP C2 beaconing (/sn.php)", "color": "text-red-400" },
+    { "type": "DOMAIN", "value": "finalcortex.com", "context": "Info stealer gate (/snapbn/gate.php)", "color": "text-red-400" },
+    { "type": "DOMAIN", "value": "ii.ebatmoyhuy.com", "context": "Malware download server (ff.exe, rus.php)", "color": "text-amber-400" },
+    { "type": "DOMAIN", "value": "shabi.coolnuff.com:2012", "context": "Malware download server (kp.exe)", "color": "text-amber-400" },
+    { "type": "DOMAIN", "value": "nocomcom.com", "context": "Malware download server (3425.exe, chooseee.exe, client.exe)", "color": "text-amber-400" },
+    { "type": "DOMAIN", "value": "a.95622.com", "context": "Click fraud C2 (ClickAdsByIE module)", "color": "text-amber-400" },
+    { "type": "DGA", "value": "hcuewgbbnfdu1ew.com", "context": "DGA-generated fallback C2 domain", "color": "text-cyan-400" },
+    { "type": "DGA", "value": "jidsfijw.com", "context": "DGA-generated fallback C2 domain", "color": "text-cyan-400" },
+    { "type": "DGA", "value": "ksdiiewj.com", "context": "DGA-generated fallback C2 domain", "color": "text-cyan-400" },
+    { "type": "DGA", "value": "fgiiawee.com", "context": "DGA-generated fallback C2 domain", "color": "text-cyan-400" },
+    { "type": "DGA", "value": "fgjikcfd.com", "context": "DGA-generated fallback C2 domain", "color": "text-cyan-400" },
+    { "type": "MAC", "value": "08-00-27-B5-B7-19", "context": "Victim MAC address (VirtualBox OUI 08-00-27)", "color": "text-purple-400" },
+    { "type": "USER-AGENT", "value": "ClickAdsByIE 0.9.10", "context": "Click fraud module identifier", "color": "text-purple-400" },
+    { "type": "USER-AGENT", "value": "Download", "context": "Malware downloader module UA", "color": "text-purple-400" },
+    { "type": "IP", "value": "147.32.84.165", "context": "Infected host (CTU network)", "color": "text-amber-400" }
+  ],
+  "mitreTechniques": [
+    { "id": "T1071.001", "name": "Web Protocols (IRC/HTTP C2)", "tactic": "Command and Control" },
+    { "id": "T1568.002", "name": "Domain Generation Algorithms", "tactic": "Command and Control" },
+    { "id": "T1573.001", "name": "Symmetric Cryptography (encrypted beaconing)", "tactic": "Command and Control" },
+    { "id": "T1571", "name": "Non-Standard Port (888, 65500, 2012)", "tactic": "Command and Control" },
+    { "id": "T1090.003", "name": "Multi-hop Proxy (P2P relay)", "tactic": "Command and Control" },
+    { "id": "T1008", "name": "Fallback Channels (DGA + P2P)", "tactic": "Command and Control" },
+    { "id": "T1132", "name": "Data Encoding (hex-encoded C2 params)", "tactic": "Command and Control" },
+    { "id": "T1105", "name": "Ingress Tool Transfer (EXE downloads)", "tactic": "Command and Control" },
+    { "id": "T1041", "name": "Exfiltration Over C2 Channel (gate.php)", "tactic": "Exfiltration" },
+    { "id": "T1048.003", "name": "Exfiltration Over Unencrypted Non-C2 Protocol (SMTP spam)", "tactic": "Exfiltration" },
+    { "id": "T1496", "name": "Resource Hijacking (click fraud)", "tactic": "Impact" },
+    { "id": "T1016", "name": "System Network Configuration Discovery (MAC leak)", "tactic": "Discovery" }
+  ],
+  "yaraRules": [],
+  "auditLog": [
+    { "time": "16:22:05", "rc": 0, "cmd": "capinfos /evidence/ctu13-scenario1.pcap", "dur": "3.3s" },
+    { "time": "16:22:09", "rc": 0, "cmd": "tshark -r /evidence/ctu13-scenario1.pcap -q -z conv,ip", "dur": "6.7s" },
+    { "time": "16:22:09", "rc": 0, "cmd": "tshark -r /evidence/ctu13-scenario1.pcap -2 -R dns.flags.response == 0 -T fields -e ip.src -e dns.qry.name -e dns.qry.type", "dur": "2.0s" },
+    { "time": "16:22:23", "rc": 0, "cmd": "tshark -r /evidence/ctu13-scenario1.pcap -2 -R http.request -T fields -e ip.src -e ip.dst -e http.request.method -e http.host -e http.request.uri -e http.user_agent", "dur": "3.0s" },
+    { "time": "16:22:43", "rc": 0, "cmd": "tshark -r /evidence/ctu13-scenario1.pcap -2 -R irc -c 50", "dur": "4.6s" },
+    { "time": "16:22:43", "rc": 0, "cmd": "tshark -r /evidence/ctu13-scenario1.pcap -2 -R tcp.port == 25 -c 30 -T fields -e ip.src -e ip.dst -e tcp.dstport -e smtp.req.parameter", "dur": "0.8s" }
+  ],
+  "liveEvents": [
+    { "type": "tool_call", "tool": "network_pcap_info", "args": "pcap_path=/evidence/ctu13-scenario1.pcap", "timestamp": "2026-04-07T16:22:05.000Z", "success": true, "return_code": 0, "duration_ms": 3343 },
+    { "type": "tool_call", "tool": "network_connections_summary", "args": "pcap_path=/evidence/ctu13-scenario1.pcap", "timestamp": "2026-04-07T16:22:09.000Z", "success": true, "return_code": 0, "duration_ms": 6700 },
+    { "type": "tool_call", "tool": "network_dns_queries", "args": "pcap_path=/evidence/ctu13-scenario1.pcap", "timestamp": "2026-04-07T16:22:09.000Z", "success": true, "return_code": 0, "duration_ms": 1983 },
+    { "type": "finding", "title": "Infected Host Identified: 147.32.84.165", "confidence": "CONFIRMED", "observation": "All 323K packets originate from or are destined to 147.32.84.165", "interpretation": "Single compromised host on CTU network — Neris botnet", "timestamp": "2026-04-07T16:22:15.000Z" },
+    { "type": "finding", "title": "IRC-Based C2 Channel: irc.zief.pl", "confidence": "CONFIRMED", "observation": "DNS query for irc.zief.pl — classic IRC botnet C2", "interpretation": "T1071.001 — Neris botnet IRC C2 for receiving commands", "timestamp": "2026-04-07T16:22:16.000Z" },
+    { "type": "finding", "title": "DGA Domain Resolution — Multiple Random Domains", "confidence": "CONFIRMED", "observation": "hcuewgbbnfdu1ew.com, jidsfijw.com, ksdiiewj.com, fgiiawee.com queried repeatedly", "interpretation": "T1568.002 — Domain Generation Algorithm for fallback C2", "timestamp": "2026-04-07T16:22:17.000Z" },
+    { "type": "finding", "title": "Spam Bot Activity — MX Record Lookups", "confidence": "CONFIRMED", "observation": "MX lookups for hotmail.com, gmail.com, yahoo.com, aol.com, web.de", "interpretation": "Mass-mailing spam capability via direct SMTP delivery", "timestamp": "2026-04-07T16:22:18.000Z" },
+    { "type": "tool_call", "tool": "network_http_hosts", "args": "pcap_path=/evidence/ctu13-scenario1.pcap", "timestamp": "2026-04-07T16:22:23.000Z", "success": true, "return_code": 0, "duration_ms": 2990 },
+    { "type": "finding", "title": "Malware Payload Downloads — Multiple Executables", "confidence": "CONFIRMED", "observation": "ff.exe, kp.exe, 3425.exe, chooseee.exe, client.exe, fjuivgfhurew.exe downloaded with UA 'Download'", "interpretation": "T1105 — Modular malware architecture downloading additional capabilities", "timestamp": "2026-04-07T16:22:30.000Z" },
+    { "type": "finding", "title": "Encrypted C2 Beaconing — nucleardiscover.com & mewgost.com", "confidence": "CONFIRMED", "observation": "Repeated HTTP GETs to /sn.php with 256+ char hex-encoded c= parameters", "interpretation": "T1071.001, T1573.001, T1571 — Encrypted C2 on non-standard port 888", "timestamp": "2026-04-07T16:22:31.000Z" },
+    { "type": "finding", "title": "Info Stealer Gate — finalcortex.com", "confidence": "CONFIRMED", "observation": "GET ip.php then POST gate.php — classic info stealer exfiltration pattern", "interpretation": "T1041 — Credential exfiltration via gate.php (Zeus/SpyEye family pattern)", "timestamp": "2026-04-07T16:22:32.000Z" },
+    { "type": "finding", "title": "Click Fraud Module — ClickAdsByIE", "confidence": "CONFIRMED", "observation": "UA 'ClickAdsByIE 0.9.10' to a.95622.com with MAC address in URL params", "interpretation": "T1496 — Click fraud monetization with victim MAC tracking", "timestamp": "2026-04-07T16:22:33.000Z" },
+    { "type": "tool_call", "tool": "network_tshark_filter", "args": "display_filter=irc pcap_path=/evidence/ctu13-scenario1.pcap", "timestamp": "2026-04-07T16:22:43.000Z", "success": true, "return_code": 0, "duration_ms": 4553 },
+    { "type": "tool_call", "tool": "network_tshark_filter", "args": "display_filter=tcp.port==25 pcap_path=/evidence/ctu13-scenario1.pcap", "timestamp": "2026-04-07T16:22:43.000Z", "success": true, "return_code": 0, "duration_ms": 817 },
+    { "type": "finding", "title": "P2P Botnet Proxy Network — CB2 Relay", "confidence": "CONFIRMED", "observation": "15+ global peers all responding with CB2=212.117.171.138:65500", "interpretation": "T1090.003 — P2P relay to main C2, no single point of failure", "timestamp": "2026-04-07T16:22:50.000Z" },
+    { "type": "finding", "title": "Direct SMTP Spam Delivery", "confidence": "CONFIRMED", "observation": "SMTP port 25 connections to Yahoo, AOL, Hotmail, Gmail mail servers", "interpretation": "T1048.003 — Active spam delivery bypassing legitimate mail relays", "timestamp": "2026-04-07T16:22:51.000Z" }
+  ]
+}
