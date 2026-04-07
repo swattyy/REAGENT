@@ -202,11 +202,16 @@ python -m pytest tests/ -v
 
 When a tool fails, the agent retries through three tiers before moving on:
 
-| Tier | Strategy | Example |
-|------|----------|---------|
-| **1** | Change output format | JSON fails, retry with CSV or text |
-| **2** | Swap to fallback plugin (17 mappings) | `pslist` empty, use `psscan` (pool scanning finds hidden processes) |
-| **3** | String search on raw evidence | Tool broken entirely, grep for IOCs directly |
+```mermaid
+graph LR
+    F["Tool Fails"] --> T1["Tier 1: Format Change<br/>JSON → CSV → text"]
+    T1 -->|still fails| T2["Tier 2: Fallback Plugin<br/>17 plugin mappings"]
+    T2 -->|still fails| T3["Tier 3: String Search<br/>grep on raw evidence"]
+    T1 -->|works| OK["Continue<br/>Investigation"]
+    T2 -->|works| OK
+    T3 -->|works| OK
+    T3 -->|exhausted| GD["Log + Skip<br/>Graceful Degradation"]
+```
 
 If all three tiers fail, the agent logs the failure and continues with remaining steps.
 
@@ -263,7 +268,16 @@ Example for `windows.malfind`:
 
 ## Guardrails
 
-Security is enforced in code, not prompts. The MCP server validates every tool call before execution:
+Security is enforced in code, not prompts. Every tool call passes through a validation pipeline before reaching the SIFT container:
+
+```mermaid
+graph LR
+    TC["Tool Call"] --> AL["Command<br/>Allowlist<br/>(38 binaries)"]
+    AL --> AV["Argument<br/>Validation<br/>(injection blocking)"]
+    AV --> PV["Path<br/>Enforcement<br/>(evidence dirs only)"]
+    PV --> SE["safe_exec()<br/>subprocess, no shell"]
+    SE --> LOG["Audit Log<br/>JSONL + SHA-256"]
+```
 
 - **Command allowlist**: Only 38 approved forensic binaries can execute
 - **No shell execution**: All commands use `subprocess` with argument lists, never `shell=True`
@@ -277,6 +291,26 @@ Security is enforced in code, not prompts. The MCP server validates every tool c
 ## Cross-Case Knowledge Base
 
 Findings from each investigation are ingested into a SQLite database with auto-extracted IOCs (IPv4 addresses, domains, MD5/SHA1/SHA256 hashes, email addresses). During subsequent investigations, the agent checks every new finding against prior cases in real time.
+
+```mermaid
+graph LR
+    subgraph case_a ["Case A"]
+        FA["Finding: C2 at<br/>199.73.28.114"]
+    end
+    subgraph kb ["SQLite KB"]
+        IOC["IOCs"]
+        TTP["TTPs"]
+    end
+    subgraph case_b ["Case B"]
+        FB["New finding mentions<br/>199.73.28.114"]
+        HIT["Cross-case hit:<br/>seen in Case A"]
+    end
+
+    FA -->|auto-extract + ingest| IOC
+    FA -->|map techniques| TTP
+    IOC -->|live lookup| HIT
+    HIT --> FB
+```
 
 **Lifecycle:**
 
