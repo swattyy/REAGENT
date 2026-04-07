@@ -1,6 +1,7 @@
 services:
   sift:
     build: .
+    image: reagent-sift
     container_name: reagent-sift
     volumes:
       # Mount evidence files read-only
