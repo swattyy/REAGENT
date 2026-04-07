@@ -12,6 +12,8 @@ services:
       - "8765:8765"
     environment:
       - AUDIT_LOG_DIR=/app/logs
+      - VOL_PATH=/usr/local/bin/vol
+      - SIFT_WSL_EXEC=false
     read_only: false
     security_opt:
       - no-new-privileges:true

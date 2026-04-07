@@ -359,7 +359,7 @@ async def network_tshark_filter(
 
     Use display filters to find specific traffic patterns.
     """
-    args = ["-r", pcap_path, "-Y", display_filter, "-c", str(max_packets)]
+    args = ["-r", pcap_path, "-2", "-R", display_filter, "-c", str(max_packets)]
     if fields:
         args += ["-T", "fields"]
         for field in fields.split(","):
@@ -391,7 +391,7 @@ async def network_dns_queries(
     """
     args = [
         "-r", pcap_path,
-        "-Y", "dns.flags.response == 0",
+        "-2", "-R", "dns.flags.response == 0",
         "-T", "fields",
         "-e", "ip.src",
         "-e", "dns.qry.name",
@@ -421,7 +421,7 @@ async def network_http_hosts(
     """
     args = [
         "-r", pcap_path,
-        "-Y", "http.request",
+        "-2", "-R", "http.request",
         "-T", "fields",
         "-e", "ip.src",
         "-e", "ip.dst",

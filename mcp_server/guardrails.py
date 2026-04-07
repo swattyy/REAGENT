@@ -26,8 +26,8 @@ from pathlib import Path, PurePosixPath
 # ---------------------------------------------------------------------------
 # COMMAND ALLOWLIST — only these binaries can be executed
 # ---------------------------------------------------------------------------
-# Resolve vol path — pip installs to ~/.local/bin which may not be on WSL PATH
-_VOL_PATH = os.environ.get("VOL_PATH", "/home/swatyy/.local/bin/vol")
+# Resolve vol path — Docker: /usr/local/bin/vol, WSL: ~/.local/bin/vol
+_VOL_PATH = os.environ.get("VOL_PATH", "/usr/local/bin/vol")
 
 ALLOWED_COMMANDS: dict[str, str] = {
     # Volatility 3

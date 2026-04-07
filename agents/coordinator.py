@@ -85,7 +85,7 @@ async def run_tool(tool_name: str, evidence_path: str, args: dict) -> dict:
         return await safe_exec("zeek", exec_args, evidence_files=[evidence_path], timeout=600, wsl_exec=False)
 
     elif tool_name == "network_tshark_filter":
-        exec_args = ["-r", evidence_path, "-Y", args["display_filter"], "-c", "1000"]
+        exec_args = ["-r", evidence_path, "-2", "-R", args["display_filter"], "-c", "1000"]
         if "fields" in args:
             exec_args += ["-T", "fields"]
             for f in args["fields"].split(","):
@@ -94,7 +94,7 @@ async def run_tool(tool_name: str, evidence_path: str, args: dict) -> dict:
 
     elif tool_name == "network_dns_queries":
         exec_args = [
-            "-r", evidence_path, "-Y", "dns.flags.response == 0",
+            "-r", evidence_path, "-2", "-R", "dns.flags.response == 0",
             "-T", "fields", "-e", "ip.src", "-e", "dns.qry.name", "-e", "dns.qry.type",
             "-E", "header=y", "-E", "separator=\t", "-c", str(args.get("max_results", 2000)),
         ]
@@ -102,7 +102,7 @@ async def run_tool(tool_name: str, evidence_path: str, args: dict) -> dict:
 
     elif tool_name == "network_http_hosts":
         exec_args = [
-            "-r", evidence_path, "-Y", "http.request",
+            "-r", evidence_path, "-2", "-R", "http.request",
             "-T", "fields", "-e", "ip.src", "-e", "ip.dst",
             "-e", "http.request.method", "-e", "http.host",
             "-e", "http.request.uri", "-e", "http.user_agent",
