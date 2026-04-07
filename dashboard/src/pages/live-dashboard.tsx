@@ -270,17 +270,31 @@ export function LiveDashboard() {
             </div>
           </CardHeader>
           <CardContent className="px-4 pb-3">
-            <div className="flex flex-wrap gap-1.5">
-              {MITRE_TECHNIQUES.map(tech => (
-                <Badge
-                  key={tech.id}
-                  variant={activeMitre.has(tech.id) ? 'destructive' : 'outline'}
-                  className={`font-mono text-[10px] transition-all duration-500 ${
-                    activeMitre.has(tech.id) ? 'shadow-sm shadow-red-500/20' : 'opacity-30'
-                  }`}
-                >
-                  {tech.id}
-                </Badge>
+            <div className="space-y-2.5">
+              {Object.entries(
+                MITRE_TECHNIQUES.reduce<Record<string, typeof MITRE_TECHNIQUES>>((acc, tech) => {
+                  (acc[tech.tactic] ??= []).push(tech)
+                  return acc
+                }, {})
+              ).map(([tactic, techs]) => (
+                <div key={tactic}>
+                  <div className="text-[9px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/60 mb-1">{tactic}</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {techs.map(tech => (
+                      <Badge
+                        key={tech.id}
+                        variant={activeMitre.has(tech.id) ? 'destructive' : 'outline'}
+                        className={`font-mono text-[10px] transition-all duration-500 ${
+                          activeMitre.has(tech.id)
+                            ? 'shadow-sm shadow-red-500/20 glow-red'
+                            : 'opacity-30'
+                        }`}
+                      >
+                        {tech.id} {tech.name}
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
               ))}
             </div>
           </CardContent>
@@ -294,19 +308,34 @@ export function LiveDashboard() {
             </CardTitle>
           </CardHeader>
           <CardContent className="px-4 pb-3">
-            <div className="flex items-center gap-1 overflow-x-auto">
-              {CHAIN_STEPS.map((step, i) => (
-                <div key={step.id} className="flex items-center gap-1 shrink-0">
-                  {i > 0 && <ChevronRight className="h-3 w-3 text-border shrink-0" />}
-                  <div className={`px-2.5 py-1.5 rounded-lg border text-[10px] font-semibold leading-none transition-all duration-500 ${
-                    activeChain.has(step.id)
-                      ? 'border-red-500/30 bg-red-500/8 text-red-400 shadow-[0_0_16px_oklch(0.63_0.2_25/0.15)]'
-                      : 'border-border bg-secondary/20 text-muted-foreground opacity-30'
-                  }`}>
-                    {step.label}
+            <div className="flex items-center gap-0 overflow-x-auto">
+              {CHAIN_STEPS.map((step, i) => {
+                const active = activeChain.has(step.id)
+                const nextActive = i < CHAIN_STEPS.length - 1 && activeChain.has(CHAIN_STEPS[i + 1].id)
+                return (
+                  <div key={step.id} className="flex items-center shrink-0">
+                    <div className="flex flex-col items-center gap-1.5">
+                      <div className={`flex h-9 w-9 items-center justify-center rounded-full border-2 text-[11px] font-bold transition-all duration-500 ${
+                        active
+                          ? 'border-red-500/60 bg-red-500/15 text-red-400 shadow-[0_0_20px_oklch(0.63_0.2_25/0.2)]'
+                          : 'border-border/40 bg-secondary/10 text-muted-foreground/30'
+                      }`}>
+                        {i + 1}
+                      </div>
+                      <span className={`text-[9px] font-semibold uppercase tracking-[0.1em] leading-none transition-colors duration-500 ${
+                        active ? 'text-red-400/80' : 'text-muted-foreground/30'
+                      }`}>
+                        {step.label}
+                      </span>
+                    </div>
+                    {i < CHAIN_STEPS.length - 1 && (
+                      <div className={`w-6 h-0.5 mx-1 mt-[-14px] rounded-full transition-all duration-500 ${
+                        active && nextActive ? 'bg-red-500/40 shadow-[0_0_8px_oklch(0.63_0.2_25/0.15)]' : 'bg-border/20'
+                      }`} />
+                    )}
                   </div>
-                </div>
-              ))}
+                )
+              })}
             </div>
           </CardContent>
         </Card>
@@ -386,14 +415,17 @@ function FindingCard({ event }: { event: FindingEvent }) {
   }
 
   return (
-    <div className={`rounded-xl border p-3.5 transition-shadow duration-300 ${colorMap[event.confidence]} animate-in slide-in-from-bottom-2`}>
+    <div className={`rounded-xl border p-3.5 transition-all duration-300 hover:scale-[1.01] ${colorMap[event.confidence]} animate-in slide-in-from-bottom-2`}>
       <Badge variant="outline" className={`mb-2 text-[10px] font-bold tracking-wider ${badgeMap[event.confidence]}`}>
         {event.confidence}
       </Badge>
-      <div className="text-sm font-semibold text-foreground leading-snug mb-1">{event.title}</div>
-      <div className="text-xs text-muted-foreground line-clamp-2 leading-relaxed">
-        {event.observation || event.interpretation}
-      </div>
+      <div className="text-sm font-semibold text-foreground leading-snug mb-1.5">{event.title}</div>
+      {event.observation && (
+        <div className="text-[11px] text-muted-foreground leading-relaxed mb-1">{event.observation}</div>
+      )}
+      {event.interpretation && (
+        <div className="text-[11px] text-muted-foreground/70 leading-relaxed font-mono">{event.interpretation}</div>
+      )}
     </div>
   )
 }
