@@ -4,7 +4,7 @@
 
 An autonomous digital forensics and incident response agent that investigates memory dumps, disk images, and network captures end-to-end. Claude Code reasons like a senior analyst — triaging evidence, chaining tools, self-correcting across three tiers of fallback, and correlating findings across cases — while a custom MCP server enforces architectural guardrails that no prompt can bypass.
 
-**15 findings across 2 cases. 0 false positives. 0 hallucinations. 16/16 YARA validated. 102 tests passing.**
+**15 findings across 2 cases. 0 false positives. 0 hallucinations. 16/16 YARA validated. 113 tests passing.**
 
 ## Architecture
 
@@ -31,7 +31,7 @@ An autonomous digital forensics and incident response agent that investigates me
         +-----------+-----------+
                     |
       Custom MCP Server (FastMCP)
-      22 typed forensic tools
+      27 typed forensic tools
       FK enrichment on every response
                     |
       Architectural Guardrails
@@ -54,7 +54,7 @@ An autonomous digital forensics and incident response agent that investigates me
 | **Three-Tier Self-Correction** | Tier 1: format change. Tier 2: fallback plugin (17 mappings). Tier 3: string search on raw evidence. | Agent recovers from failures autonomously — judges' #1 criterion |
 | **Forensic Knowledge Enrichment** | Every tool response includes caveats, anomaly indicators, corroboration suggestions | Claude interprets output like a senior analyst, not a script |
 | **Session-Based Data Sandboxing** | Large output (>10KB) saved to session files, queryable via `session_read`/`session_search` | Handles 200K+ token outputs without context window overload |
-| **Cross-Case Knowledge Base** | SQLite stores IOCs, TTPs, YARA hits across investigations | "This IP was also seen in Case A" — real cross-case correlation |
+| **Cross-Case Knowledge Base** | SQLite stores IOCs, TTPs, YARA hits. Auto-extracts IPs/domains/hashes from findings. 5 MCP query tools for live lookup. | "This IP was also seen in Case A" — real cross-case correlation mid-investigation |
 | **Completion Promise** | Agent verifies all playbook steps ran before declaring `TASK_COMPLETE` | Prevents premature completion — judges check for this |
 | **Finding Extractors** | Automated parsing of memory, disk, and network tool output into structured findings | Suspicious paths, DGA domains, deleted executables flagged automatically |
 | **Architectural Guardrails** | Security in code, not prompts. 30+ bypass scenarios tested, all blocked. | LLM cannot bypass regardless of prompt injection |
@@ -132,7 +132,7 @@ python -m pytest tests/ -v
 # session sandboxing, knowledge base, coordinator, finding extraction
 ```
 
-## MCP Tools (22)
+## MCP Tools (27)
 
 ### Memory Forensics
 | Tool | Description |
@@ -174,6 +174,15 @@ python -m pytest tests/ -v
 |------|-------------|
 | `session_read` | Read specific line ranges from sandboxed large output |
 | `session_search` | Search within sandboxed output by pattern or regex |
+
+### Cross-Case Knowledge Base
+| Tool | Description |
+|------|-------------|
+| `kb_lookup_ioc` | Check if an IP/domain/hash was seen in prior investigations |
+| `kb_search_iocs` | Search IOCs by pattern across all cases |
+| `kb_lookup_ttp` | Find cases where a MITRE ATT&CK technique was observed |
+| `kb_list_cases` | List all investigated cases with summaries |
+| `kb_check_text` | Scan free text for any IOCs from prior cases (auto-extracts IPs, domains, hashes) |
 
 ## Self-Correction (Three-Tier)
 
@@ -236,25 +245,26 @@ Security is enforced in **code, not prompts**:
 
 ## Cross-Case Knowledge Base
 
-SQLite database stores findings, IOCs, YARA hits, and MITRE ATT&CK TTPs across investigations:
+SQLite database stores findings, IOCs, YARA hits, and MITRE ATT&CK TTPs across investigations. The full lifecycle is automated:
 
-```sql
--- "Was this IP seen before?"
-SELECT * FROM iocs WHERE value = '199.73.28.114';
--- Returns: Case nromanoff, Coreflood C2 server
+1. **Pre-investigation**: Coordinator queries KB for any known IOCs in the evidence path
+2. **Mid-investigation**: Each finding's text is scanned for IPs, domains, hashes — hits from prior cases are linked automatically via `supporting_findings`
+3. **Post-investigation**: All findings, auto-extracted IOCs, and TTPs are ingested into the KB
+4. **On-demand**: Claude can query anytime via 5 MCP tools (`kb_lookup_ioc`, `kb_search_iocs`, `kb_lookup_ttp`, `kb_list_cases`, `kb_check_text`)
 
--- "What cases involved process injection?"
-SELECT * FROM ttps WHERE mitre_id = 'T1055';
--- Returns: Both cases — Meterpreter and Coreflood
+```
+Case A: Finds C2 at 199.73.28.114 → auto-saved to KB
+Case B: Finds connection to 199.73.28.114 → KB flags:
+        "Cross-case: 199.73.28.114 (ip) seen in Case A: Coreflood C2 server"
 ```
 
-The agent queries this automatically during investigations for cross-case correlation.
+Auto-extracted IOC types: IPv4 addresses, domains, MD5/SHA1/SHA256 hashes, email addresses.
 
 ## Project Structure
 
 ```
 ├── mcp_server/                 # Custom MCP server (the tool layer)
-│   ├── server.py               # 22 forensic tools via FastMCP + FK enrichment
+│   ├── server.py               # 27 forensic tools via FastMCP + FK enrichment + KB queries
 │   └── guardrails.py           # Command allowlist, injection blocking, audit log,
 │                                 session sandboxing, output truncation
 ├── agents/                     # Investigation agents
@@ -280,7 +290,7 @@ The agent queries this automatically during investigations for cross-case correl
 │   ├── bypass_testing.md       # 30+ guardrail bypass scenarios, all blocked
 │   ├── dataset_documentation.md
 │   └── SETUP_GUIDE.md
-├── tests/                      # 102 tests
+├── tests/                      # 113 tests
 ├── logs/                       # Structured audit logs (JSONL)
 ├── sessions/                   # Session sandbox files for large tool output
 ├── docker-compose.yml          # One-command Docker setup
@@ -301,7 +311,7 @@ The agent queries this automatically during investigations for cross-case correl
 | YARA rules matched | 16/16 (100%) |
 | Self-correction events | 2+ documented |
 | Evidence integrity | Zero spoliation |
-| Tests passing | 102 |
+| Tests passing | 113 |
 
 Full methodology: [`docs/accuracy_report.md`](docs/accuracy_report.md)
 
