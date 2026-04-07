@@ -89,19 +89,46 @@ We're combining approaches 1 + 2: Custom MCP server wrapping SIFT tools + Claude
 │   ├── tools/             # Individual tool wrappers
 │   └── guardrails.py      # Read-only enforcement, validation
 ├── agents/                # Investigation agents
-│   ├── coordinator.py     # Router / orchestrator
-│   ├── disk_agent.py      # Disk forensics
-│   ├── memory_agent.py    # Memory analysis
-│   ├── log_agent.py       # Log analysis
-│   └── network_agent.py   # Network forensics
+│   ├── coordinator.py     # Playbook-driven investigation coordinator
+│   ├── forensic_knowledge.py  # Domain knowledge for tool output enrichment
+│   ├── playbooks.py       # Memory/disk/network analysis workflows
+│   ├── models.py          # Pydantic models for findings/reports
+│   └── cli.py             # CLI entry point
 ├── core/                  # Shared utilities
-│   ├── audit.py           # Execution logging / audit trail
-│   ├── evidence.py        # Evidence chain tracking
-│   └── self_correct.py    # Self-correction logic
+│   ├── evidence.py        # Evidence type detection
+│   ├── self_correct.py    # Volatility plugin fallback mappings
+│   └── report.py          # Report generation
 ├── test_data/             # Sample case data for testing
 ├── docs/                  # Architecture diagram, accuracy report
 └── logs/                  # Structured execution logs
 ```
+
+## Second Brain (Obsidian Vault)
+Location: `<local-path>`
+
+Claude Code can read/write markdown notes here for persistent memory across sessions.
+
+### Vault Folders (relevant to this project)
+- `cyber/` — Forensic techniques, security research, tool notes
+- `cyber/investigations/` — Past case writeups and findings
+- `ctf/` — CTF writeups (similar skillset)
+- `projects/find-evil.md` — This project's status, decisions, blockers
+- `reference/` — Tool cheatsheets (Volatility, YARA, Sleuth Kit, tshark)
+- `daily/` — Daily logs
+
+### How to Use
+- After finishing a case, write the investigation summary to the vault
+- Before starting a new case, check vault for relevant prior forensic knowledge
+- Save reusable YARA rules and Volatility workflows to `reference/`
+- Log architecture decisions and hackathon progress to `projects/find-evil.md`
+
+## Conventions
+- Identity: swatyy everywhere
+- GitHub repos: **private** unless explicitly told otherwise
+- Use `python` not `python3` (Windows)
+- Docker container handles all forensic tool execution
+- Evidence is always mounted read-only — never modify evidence files
+- No separate API keys — Claude Code (Max plan) is the only LLM
 
 ## Resources
 - SIFT Download: https://www.sans.org/tools/sift-workstation

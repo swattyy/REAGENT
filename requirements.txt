@@ -4,8 +4,6 @@ mcp
 fastmcp
 pydantic
 
-# Agent frameworks
-anthropic
 
 # Forensics tool wrappers
 python-magic

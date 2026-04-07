@@ -9,6 +9,13 @@
         "-v", "./logs:/app/logs",
         "find-evil-sift"
       ]
+    },
+    "obsidian": {
+      "command": "npx",
+      "args": [
+        "@bitbonsai/mcpvault@latest",
+        "<local-path>"
+      ]
     }
   }
 }

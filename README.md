@@ -99,16 +99,6 @@ Claude will autonomously:
 5. Cross-validate findings with YARA rules
 6. Generate a structured report with MITRE ATT&CK mapping
 
-### Headless Mode (no Claude Code needed)
-
-```bash
-# Set up OpenRouter API key
-echo "OPENROUTER_API_KEY=your-key-here" > .env
-
-# Run with Nemotron 120B (free)
-python -m agents.investigator /evidence/memory.img --case CASE-001
-```
-
 ### Dashboard
 
 ```bash
@@ -126,10 +116,7 @@ Or view the live deployment: [find-evil.vercel.app](https://find-evil.vercel.app
 │   └── guardrails.py           # Architectural security — command allowlist,
 │                                 injection blocking, audit logging
 ├── agents/                     # Investigation agents
-│   ├── tools.py                # Docker exec routing, tool implementations
-│   ├── investigator.py         # Headless LLM agent (OpenRouter/Nemotron)
-│   ├── coordinator.py          # Fixed-playbook agent (no LLM needed)
-│   ├── prompts.py              # Investigation methodology prompt
+│   ├── coordinator.py          # Playbook-driven investigation coordinator
 │   ├── forensic_knowledge.py   # Domain knowledge injected per-tool
 │   └── playbooks.py            # Memory/disk/network analysis workflows
 ├── core/                       # Shared utilities
