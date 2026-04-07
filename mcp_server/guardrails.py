@@ -255,8 +255,11 @@ class AuditLogger:
         stderr_preview: str = "",
         evidence_hashes: dict[str, str] | None = None,
         error: str | None = None,
+        investigation_id: str | None = None,
+        step_index: int | None = None,
+        tool_run_id: str | None = None,
     ) -> dict:
-        """Log a complete tool invocation."""
+        """Log a complete tool invocation with traceability fields."""
         entry = {
             "event": "tool_call",
             "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -268,9 +271,50 @@ class AuditLogger:
             "stderr_preview": stderr_preview[:2000],
             "evidence_hashes": evidence_hashes or {},
             "error": error,
+            "investigation_id": investigation_id,
+            "step_index": step_index,
+            "tool_run_id": tool_run_id,
         }
         self.log(entry)
         return entry
+
+
+# ---------------------------------------------------------------------------
+# OUTPUT TRUNCATION — standardized across all MCP tools
+# ---------------------------------------------------------------------------
+
+MAX_OUTPUT_BYTES = 10_000  # ~2500 tokens
+
+
+def truncate_output(result: dict, max_bytes: int = MAX_OUTPUT_BYTES) -> dict:
+    """Standardize tool output with truncation metadata.
+
+    Every tool return gets: truncated, total_lines, returned_lines.
+    Caps stdout at max_bytes to prevent context window overload.
+    """
+    stdout = result.get("stdout", "")
+    all_lines = stdout.split("\n")
+    total_lines = len(all_lines)
+
+    if len(stdout.encode("utf-8", errors="replace")) > max_bytes:
+        # Truncate to max_bytes, keeping whole lines
+        truncated_lines = []
+        current_size = 0
+        for line in all_lines:
+            line_size = len(line.encode("utf-8", errors="replace")) + 1  # +1 for \n
+            if current_size + line_size > max_bytes:
+                break
+            truncated_lines.append(line)
+            current_size += line_size
+
+        result["stdout"] = "\n".join(truncated_lines)
+        result["truncated"] = True
+    else:
+        result["truncated"] = False
+
+    result["total_lines"] = total_lines
+    result["returned_lines"] = len(result["stdout"].split("\n"))
+    return result
 
 
 # Global audit logger instance

@@ -16,6 +16,7 @@
         "@bitbonsai/mcpvault@latest",
         "<local-path>"
       ]
+    },
     }
   }
 }

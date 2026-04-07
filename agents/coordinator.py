@@ -2,7 +2,10 @@
 
 Takes an evidence file, detects its type, selects a playbook,
 and drives the analysis step by step. Self-corrects when tools
-return empty or error results.
+return empty or error results using a three-tier retry strategy.
+
+Writes progress to cases/{case_id}/progress.json after each step
+for crash recovery and persistent learning loop (Starter Idea #7).
 
 Usage:
     coordinator = Coordinator(case_id="CASE-001")
@@ -10,6 +13,10 @@ Usage:
     print(report.model_dump_json(indent=2))
 """
 from __future__ import annotations
+
+import json
+import os
+from datetime import datetime, timezone
 
 from agents.models import (
     Confidence,
@@ -24,13 +31,20 @@ from core.self_correct import ToolResult, get_alternative_approach, should_retry
 from mcp_server.guardrails import safe_exec
 
 
+MAX_RETRIES_PER_STEP = 3
+
+
 async def run_tool(tool_name: str, evidence_path: str, args: dict) -> dict:
     """Execute a forensic tool via the guardrails layer.
 
     Maps playbook tool names to actual safe_exec calls.
     """
     if tool_name == "volatility_run":
-        exec_args = ["-q", "-f", evidence_path, args["plugin"]]
+        exec_args = ["-q", "-f", evidence_path]
+        fmt = args.get("output_format", "json")
+        if fmt in ("json", "csv"):
+            exec_args += ["-r", fmt]
+        exec_args.append(args["plugin"])
         if args.get("pid"):
             exec_args += ["--pid", str(args["pid"])]
         return await safe_exec("vol", exec_args, timeout=600, evidence_files=[evidence_path], wsl_exec=False)
@@ -74,6 +88,18 @@ async def run_tool(tool_name: str, evidence_path: str, args: dict) -> dict:
                 exec_args += ["-e", f.strip()]
         return await safe_exec("tshark", exec_args, evidence_files=[evidence_path], wsl_exec=False)
 
+    elif tool_name == "search_evidence_strings":
+        # Tier 3 fallback — run strings search via safe_exec
+        pattern = args.get("pattern", "")
+        encoding = args.get("encoding", "both")
+        grep_args = ["-a", "-i"]
+        if args.get("regex"):
+            grep_args.append("-P")
+        else:
+            grep_args.append("-F")
+        grep_args += ["-m", "100", pattern, evidence_path]
+        return await safe_exec("grep", grep_args, timeout=300, evidence_files=[evidence_path], wsl_exec=False)
+
     else:
         raise ValueError(f"Unknown tool: {tool_name}")
 
@@ -81,9 +107,37 @@ async def run_tool(tool_name: str, evidence_path: str, args: dict) -> dict:
 class Coordinator:
     """Drives a forensic investigation from evidence to findings."""
 
-    def __init__(self, case_id: str):
+    def __init__(self, case_id: str, progress_dir: str | None = None):
         self.case_id = case_id
         self.report = InvestigationReport(case_id=case_id)
+        self.progress_dir = progress_dir or os.path.join("cases", case_id)
+
+    def _progress_path(self) -> str:
+        return os.path.join(self.progress_dir, "progress.json")
+
+    def _write_progress(self, step_index: int, step_name: str, status: str) -> None:
+        """Write progress snapshot after each step for crash recovery."""
+        os.makedirs(self.progress_dir, exist_ok=True)
+        progress = {
+            "investigation_id": self.report.investigation_id,
+            "case_id": self.case_id,
+            "evidence_path": self.report.evidence_path,
+            "evidence_type": self.report.evidence_type,
+            "current_step": step_index,
+            "current_step_name": step_name,
+            "status": status,
+            "findings_count": len(self.report.findings),
+            "tools_run_count": len(self.report.tools_run),
+            "self_corrections_count": len(self.report.self_corrections),
+            "errors_count": len(self.report.errors),
+            "findings_summary": [
+                {"id": f.id, "title": f.title, "confidence": f.confidence.value}
+                for f in self.report.findings
+            ],
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        with open(self._progress_path(), "w") as f:
+            json.dump(progress, f, indent=2)
 
     def _select_playbook(self, evidence_type: EvidenceType) -> list[dict]:
         """Select the analysis playbook for this evidence type."""
@@ -92,18 +146,24 @@ class Coordinator:
             raise ValueError(f"No playbook for evidence type: {evidence_type}")
         return playbook
 
-    async def _run_step(self, step: dict, evidence_path: str, extra_args: dict | None = None) -> dict:
-        """Execute a single playbook step with self-correction."""
+    async def _run_step_with_retries(
+        self, step: dict, step_index: int, evidence_path: str, extra_args: dict | None = None,
+    ) -> tuple[dict, str]:
+        """Execute a playbook step with three-tier self-correction.
+
+        Returns (result, tool_run_id) tuple.
+        """
         args = {**step["args"]}
         if extra_args:
             args.update(extra_args)
 
+        # First attempt
         result = await run_tool(step["tool"], evidence_path, args)
-
-        self.report.log_tool_run(
+        tool_run_id = self.report.log_tool_run(
             tool=step["tool"],
             args=args,
             result_summary=f"rc={result['return_code']}, stdout_len={len(result.get('stdout', ''))}",
+            step_index=step_index,
         )
 
         tool_result = ToolResult(
@@ -112,28 +172,56 @@ class Coordinator:
             stdout=result.get("stdout", ""),
             stderr=result.get("stderr", ""),
             return_code=result.get("return_code", -1),
+            retry_tier=0,
         )
 
-        if should_retry(tool_result):
+        # Retry loop — up to MAX_RETRIES_PER_STEP tiers
+        retry_count = 0
+        while retry_count < MAX_RETRIES_PER_STEP:
+            needs_retry, reason = should_retry(tool_result)
+            if not needs_retry:
+                break
+
             alt = get_alternative_approach(tool_result)
-            if alt:
-                correction = (
-                    f"Step '{step['name']}' returned empty/error. "
-                    f"Switching from {args.get('plugin', step['tool'])} "
-                    f"to {alt['args'].get('plugin', alt['tool'])}"
-                )
-                self.report.log_self_correction(correction)
+            if not alt:
+                break
 
-                result = await run_tool(alt["tool"], evidence_path, alt["args"])
-                self.report.log_tool_run(
-                    tool=alt["tool"],
-                    args=alt["args"],
-                    result_summary=f"rc={result['return_code']}, stdout_len={len(result.get('stdout', ''))} (self-corrected)",
-                )
+            retry_count += 1
+            tier = alt.get("tier", retry_count)
 
-        return result
+            self.report.log_self_correction(
+                step_name=step["name"],
+                original_tool=tool_result.tool,
+                original_args=tool_result.args,
+                corrected_tool=alt["tool"],
+                corrected_args=alt["args"],
+                reason=f"{reason} — {alt['reason']}",
+                tier=tier,
+            )
 
-    def _extract_findings_from_psscan(self, stdout: str) -> list[Finding]:
+            result = await run_tool(alt["tool"], evidence_path, alt["args"])
+            prev_run_id = tool_run_id
+            tool_run_id = self.report.log_tool_run(
+                tool=alt["tool"],
+                args=alt["args"],
+                result_summary=f"rc={result['return_code']}, stdout_len={len(result.get('stdout', ''))} (tier {tier} retry)",
+                step_index=step_index,
+                retry_of=prev_run_id,
+                retry_reason=alt["reason"],
+            )
+
+            tool_result = ToolResult(
+                tool=alt["tool"],
+                args=alt["args"],
+                stdout=result.get("stdout", ""),
+                stderr=result.get("stderr", ""),
+                return_code=result.get("return_code", -1),
+                retry_tier=tier,
+            )
+
+        return result, tool_run_id
+
+    def _extract_findings_from_psscan(self, stdout: str, tool_run_id: str) -> list[Finding]:
         """Parse psscan output and flag suspicious processes."""
         findings = []
         lines = [l for l in stdout.strip().split("\n") if l.strip()]
@@ -156,6 +244,7 @@ class Coordinator:
                     tool_used="volatility_run",
                     tool_args={"plugin": "windows.psscan"},
                     raw_output=line,
+                    mitre_attack=["T1055"],
                 ))
 
             suspicious_names = [
@@ -164,6 +253,13 @@ class Coordinator:
             ]
             for sn in suspicious_names:
                 if sn.lower() in name.lower():
+                    mitre = []
+                    if sn in ("mimikatz",):
+                        mitre = ["T1003"]
+                    elif sn in ("meterpreter", "cobalt", "beacon"):
+                        mitre = ["T1059", "T1071"]
+                    elif sn in ("psexec",):
+                        mitre = ["T1569.002", "T1021.002"]
                     findings.append(Finding(
                         title=f"Suspicious process: {name}",
                         description=f"{name} (PID {pid}, PPID {ppid}) matches known-suspicious pattern '{sn}'",
@@ -171,11 +267,12 @@ class Coordinator:
                         tool_used="volatility_run",
                         tool_args={"plugin": "windows.psscan"},
                         raw_output=line,
+                        mitre_attack=mitre,
                     ))
 
         return findings
 
-    def _extract_findings_from_netscan(self, stdout: str, suspicious_pids: set[str]) -> list[Finding]:
+    def _extract_findings_from_netscan(self, stdout: str, suspicious_pids: set[str], tool_run_id: str) -> list[Finding]:
         """Parse netscan output and flag suspicious connections."""
         findings = []
         lines = [l for l in stdout.strip().split("\n") if l.strip()]
@@ -201,6 +298,7 @@ class Coordinator:
                     tool_used="volatility_run",
                     tool_args={"plugin": "windows.netscan"},
                     raw_output=line,
+                    mitre_attack=["T1071"],
                 ))
 
             try:
@@ -214,13 +312,14 @@ class Coordinator:
                         tool_used="volatility_run",
                         tool_args={"plugin": "windows.netscan"},
                         raw_output=line,
+                        mitre_attack=["T1571"],
                     ))
             except ValueError:
                 pass
 
         return findings
 
-    def _extract_findings_from_malfind(self, stdout: str) -> list[Finding]:
+    def _extract_findings_from_malfind(self, stdout: str, tool_run_id: str) -> list[Finding]:
         """Parse malfind output. Any result is a high-confidence indicator."""
         findings = []
         stdout = stdout.strip()
@@ -234,6 +333,7 @@ class Coordinator:
             tool_used="volatility_run",
             tool_args={"plugin": "windows.malfind"},
             raw_output=stdout[:2000],
+            mitre_attack=["T1055"],
         ))
         return findings
 
@@ -246,21 +346,30 @@ class Coordinator:
         evidence_type = detect_evidence_type(evidence_path)
         Evidence(path=evidence_path, evidence_type=evidence_type)
 
+        self.report.evidence_path = evidence_path
+        self.report.evidence_type = evidence_type.value
+
         playbook = self._select_playbook(evidence_type)
         suspicious_pids: set[str] = set()
 
-        for step in playbook:
+        self._write_progress(0, "starting", "in_progress")
+
+        for step_index, step in enumerate(playbook):
             try:
-                result = await self._run_step(step, evidence_path)
+                self._write_progress(step_index, step["name"], "in_progress")
+
+                result, tool_run_id = await self._run_step_with_retries(
+                    step, step_index, evidence_path,
+                )
                 stdout = result.get("stdout", "")
 
                 if step["tool"] == "volatility_run":
                     plugin = step["args"].get("plugin", "")
 
                     if plugin in ("windows.psscan", "windows.pslist", "windows.pstree"):
-                        new_findings = self._extract_findings_from_psscan(stdout)
+                        new_findings = self._extract_findings_from_psscan(stdout, tool_run_id)
                         for f in new_findings:
-                            self.report.add_finding(f)
+                            self.report.add_finding(f, tool_run_id=tool_run_id)
                             if "PID" in f.description:
                                 try:
                                     pid = f.description.split("PID ")[1].split(",")[0].strip(")")
@@ -269,16 +378,22 @@ class Coordinator:
                                     pass
 
                     elif plugin in ("windows.netscan", "windows.netstat"):
-                        new_findings = self._extract_findings_from_netscan(stdout, suspicious_pids)
+                        new_findings = self._extract_findings_from_netscan(stdout, suspicious_pids, tool_run_id)
                         for f in new_findings:
-                            self.report.add_finding(f)
+                            self.report.add_finding(f, tool_run_id=tool_run_id)
 
                     elif plugin == "windows.malfind":
-                        new_findings = self._extract_findings_from_malfind(stdout)
+                        new_findings = self._extract_findings_from_malfind(stdout, tool_run_id)
                         for f in new_findings:
-                            self.report.add_finding(f)
+                            self.report.add_finding(f, tool_run_id=tool_run_id)
+
+                self._write_progress(step_index, step["name"], "completed")
 
             except Exception as e:
                 self.report.errors.append(f"Step '{step['name']}' failed: {str(e)}")
+                self._write_progress(step_index, step["name"], "error")
+
+        self.report.completed_at = datetime.now(timezone.utc)
+        self._write_progress(len(playbook), "complete", "completed")
 
         return self.report

@@ -21,7 +21,7 @@ from typing import Annotated, Literal
 from mcp.server.fastmcp import FastMCP
 from pydantic import Field
 
-from guardrails import safe_exec, validate_evidence_path
+from guardrails import safe_exec, truncate_output, validate_evidence_path
 
 # ---------------------------------------------------------------------------
 # Server setup
@@ -100,7 +100,7 @@ async def volatility_run(
         except json.JSONDecodeError:
             result["parsed"] = None
 
-    return result
+    return truncate_output(result)
 
 
 # ---------------------------------------------------------------------------
@@ -153,7 +153,7 @@ async def disk_list_files(
         evidence_files=[image_path],
         wsl_exec=WSL_EXEC,
     )
-    return result
+    return truncate_output(result)
 
 
 @mcp.tool()
@@ -172,11 +172,7 @@ async def disk_extract_file(
         evidence_files=[image_path],
         wsl_exec=WSL_EXEC,
     )
-    # Truncate large binary output
-    if len(result.get("stdout", "")) > 50000:
-        result["stdout"] = result["stdout"][:50000] + "\n[TRUNCATED — output exceeded 50KB]"
-        result["truncated"] = True
-    return result
+    return truncate_output(result)
 
 
 @mcp.tool()
@@ -233,7 +229,7 @@ async def disk_create_bodyfile(
         timeout=600,
         wsl_exec=WSL_EXEC,
     )
-    return result
+    return truncate_output(result)
 
 
 # ---------------------------------------------------------------------------
@@ -279,15 +275,7 @@ async def timeline_filter(
         wsl_exec=WSL_EXEC,
     )
 
-    # Truncate if too many events
-    lines = result.get("stdout", "").split("\n")
-    if len(lines) > max_events:
-        result["stdout"] = "\n".join(lines[:max_events])
-        result["truncated"] = True
-        result["total_lines"] = len(lines)
-        result["returned_lines"] = max_events
-
-    return result
+    return truncate_output(result)
 
 
 # ---------------------------------------------------------------------------
@@ -358,7 +346,7 @@ async def network_tshark_filter(
         evidence_files=[pcap_path],
         wsl_exec=WSL_EXEC,
     )
-    return result
+    return truncate_output(result)
 
 
 # ---------------------------------------------------------------------------
@@ -592,11 +580,7 @@ async def extract_strings(
         evidence_files=[file_path],
         wsl_exec=WSL_EXEC,
     )
-    # Truncate large output
-    if len(result.get("stdout", "")) > 100000:
-        result["stdout"] = result["stdout"][:100000] + "\n[TRUNCATED]"
-        result["truncated"] = True
-    return result
+    return truncate_output(result)
 
 
 # ---------------------------------------------------------------------------
