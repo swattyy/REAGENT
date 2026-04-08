@@ -27,7 +27,7 @@
   "timeline": [
     {
       "date": "09:01:40",
-      "title": "Phase 1: Capture Begins — Initial Recon",
+      "title": "Phase 1: Capture Begins -- Initial Recon",
       "detail": "PCAP capture starts at 2011-08-10 09:01:40. Host 147.32.84.165 immediately shows outbound DNS queries and HTTP requests, indicating the bot was already active when capture began.",
       "techs": ["T1071.001 Web Protocols"],
       "critical": false
@@ -63,14 +63,14 @@
     {
       "date": "09:20:00",
       "title": "Phase 6: DGA Domain Enumeration",
-      "detail": "DNS queries for random-looking domains: hcuewgbbnfdu1ew.com, jidsfijw.com, ksdiiewj.com, fgiiawee.com, fgjikcfd.com. Repeated queries suggest failed resolutions with retry logic — Domain Generation Algorithm for resilient C2.",
+      "detail": "DNS queries for random-looking domains: hcuewgbbnfdu1ew.com, jidsfijw.com, ksdiiewj.com, fgiiawee.com, fgjikcfd.com. Repeated queries suggest failed resolutions with retry logic -- Domain Generation Algorithm for resilient C2.",
       "techs": ["T1568.002 Domain Generation Algorithms"],
       "critical": false
     },
     {
       "date": "09:25:00",
       "title": "Phase 7: Info Stealer Exfiltration",
-      "detail": "HTTP GET to finalcortex.com/snapbn/ip.php followed by POST to finalcortex.com/snapbn/gate.php. Classic info stealer gate pattern — ip.php gets victim IP, gate.php receives stolen credentials.",
+      "detail": "HTTP GET to finalcortex.com/snapbn/ip.php followed by POST to finalcortex.com/snapbn/gate.php. Classic info stealer gate pattern -- ip.php gets victim IP, gate.php receives stolen credentials.",
       "techs": ["T1041 Exfiltration Over C2 Channel", "T1555 Credentials from Password Stores"],
       "critical": true
     },
@@ -99,51 +99,51 @@
     },
     {
       "confidence": "CONFIRMED",
-      "title": "DGA Domain Resolution — Multiple Random Domains",
+      "title": "DGA Domain Resolution -- Multiple Random Domains",
       "observation": "Multiple random-looking DNS queries: hcuewgbbnfdu1ew.com, jidsfijw.com, ksdiiewj.com, fgiiawee.com, fgjikcfd.com. High-entropy domain names queried repeatedly.",
       "interpretation": "Domain Generation Algorithm activity (T1568.002). Bot generates pseudo-random domains as fallback C2 channels. Repeated queries suggest failed resolutions with retry logic.",
       "tools": "tshark DNS extraction"
     },
     {
       "confidence": "CONFIRMED",
-      "title": "Spam Bot Activity — MX Record Lookups",
+      "title": "Spam Bot Activity -- MX Record Lookups",
       "observation": "Extensive MX record lookups (type 15) for hotmail.com, gmail.com, yahoo.com, aol.com, web.de. Multiple SMTP connections to smtp.aol.com, mx1-3.hotmail.com, and multiple yahoo MX servers.",
       "interpretation": "Mass-mailing spam capability (T1566, T1048). MX lookups for major providers confirm direct SMTP delivery. Primary Neris monetization vector.",
       "tools": "tshark DNS extraction"
     },
     {
       "confidence": "CONFIRMED",
-      "title": "Malware Payload Downloads — Multiple Executables",
+      "title": "Malware Payload Downloads -- Multiple Executables",
       "observation": "HTTP GETs with User-Agent 'Download' fetching: ff.exe from ii.ebatmoyhuy.com, kp.exe from shabi.coolnuff.com:2012, 3425.exe/chooseee.exe/client.exe/fjuivgfhurew.exe from nocomcom.com.",
       "interpretation": "Modular malware payload downloads (T1105). Bot fetches new capabilities from multiple C2 servers as instructed. User-Agent 'Download' is a malware indicator.",
       "tools": "tshark HTTP extraction"
     },
     {
       "confidence": "CONFIRMED",
-      "title": "Encrypted C2 Beaconing — nucleardiscover.com & mewgost.com",
+      "title": "Encrypted C2 Beaconing -- nucleardiscover.com & mewgost.com",
       "observation": "Repeated HTTP GETs to w.nucleardiscover.com:888/sn.php and mewgost.com/sn.php with 256+ char hex-encoded parameters and random t= values. Spoofed MSIE 6.0 User-Agent.",
       "interpretation": "Encrypted C2 check-in beaconing (T1071.001, T1573.001, T1132, T1571). Hex-encoded c= parameter contains encrypted bot status. Non-standard port 888.",
       "tools": "tshark HTTP extraction"
     },
     {
       "confidence": "CONFIRMED",
-      "title": "Info Stealer Gate — finalcortex.com",
+      "title": "Info Stealer Gate -- finalcortex.com",
       "observation": "HTTP GET to finalcortex.com/snapbn/ip.php followed by POST to finalcortex.com/snapbn/gate.php. Classic gate.php pattern used by info-stealing malware.",
       "interpretation": "Credential exfiltration via info stealer gate (T1041, T1555). ip.php retrieves victim IP/geolocation, gate.php receives stolen credentials. Zeus/SpyEye-family pattern.",
       "tools": "tshark HTTP extraction"
     },
     {
       "confidence": "CONFIRMED",
-      "title": "Click Fraud Module — ClickAdsByIE",
+      "title": "Click Fraud Module -- ClickAdsByIE",
       "observation": "HTTP GET to a.95622.com/p6.asp?MAC=08-00-27-B5-B7-19&Publicer=dc99 with User-Agent 'ClickAdsByIE 0.9.10'. Leaks victim MAC address.",
       "interpretation": "Click fraud monetization (T1496 Resource Hijacking). Bot generates fraudulent ad clicks. MAC exfiltration (T1016) for bot tracking. 'Publicer=dc99' identifies affiliate/operator.",
       "tools": "tshark HTTP extraction"
     },
     {
       "confidence": "CONFIRMED",
-      "title": "P2P Botnet Proxy Network — CB2 Relay",
+      "title": "P2P Botnet Proxy Network -- CB2 Relay",
       "observation": "50 IRC-classified packets show POST requests to 15+ IPs worldwide. Every response contains 'CB2=212.117.171.138:65500' directing bot to main C2. Top conversation: 24K frames, 14MB to 212.117.171.138.",
-      "interpretation": "Peer-to-peer botnet relay (T1090.003 Multi-hop Proxy, T1008 Fallback Channels). Infected peers relay bot to actual C2. Makes takedown extremely difficult — no single point of failure.",
+      "interpretation": "Peer-to-peer botnet relay (T1090.003 Multi-hop Proxy, T1008 Fallback Channels). Infected peers relay bot to actual C2. Makes takedown extremely difficult -- no single point of failure.",
       "tools": "tshark IRC filter"
     },
     {
@@ -201,18 +201,18 @@
     { "type": "tool_call", "tool": "network_pcap_info", "args": "pcap_path=/evidence/ctu13-scenario1.pcap", "timestamp": "2026-04-07T16:22:05.000Z", "success": true, "return_code": 0, "duration_ms": 3343 },
     { "type": "tool_call", "tool": "network_connections_summary", "args": "pcap_path=/evidence/ctu13-scenario1.pcap", "timestamp": "2026-04-07T16:22:09.000Z", "success": true, "return_code": 0, "duration_ms": 6700 },
     { "type": "tool_call", "tool": "network_dns_queries", "args": "pcap_path=/evidence/ctu13-scenario1.pcap", "timestamp": "2026-04-07T16:22:09.000Z", "success": true, "return_code": 0, "duration_ms": 1983 },
-    { "type": "finding", "title": "Infected Host Identified: 147.32.84.165", "confidence": "CONFIRMED", "observation": "All 323K packets originate from or are destined to 147.32.84.165", "interpretation": "Single compromised host on CTU network — Neris botnet", "timestamp": "2026-04-07T16:22:15.000Z" },
-    { "type": "finding", "title": "IRC-Based C2 Channel: irc.zief.pl", "confidence": "CONFIRMED", "observation": "DNS query for irc.zief.pl — classic IRC botnet C2", "interpretation": "T1071.001 — Neris botnet IRC C2 for receiving commands", "timestamp": "2026-04-07T16:22:16.000Z" },
-    { "type": "finding", "title": "DGA Domain Resolution — Multiple Random Domains", "confidence": "CONFIRMED", "observation": "hcuewgbbnfdu1ew.com, jidsfijw.com, ksdiiewj.com, fgiiawee.com queried repeatedly", "interpretation": "T1568.002 — Domain Generation Algorithm for fallback C2", "timestamp": "2026-04-07T16:22:17.000Z" },
-    { "type": "finding", "title": "Spam Bot Activity — MX Record Lookups", "confidence": "CONFIRMED", "observation": "MX lookups for hotmail.com, gmail.com, yahoo.com, aol.com, web.de", "interpretation": "Mass-mailing spam capability via direct SMTP delivery", "timestamp": "2026-04-07T16:22:18.000Z" },
+    { "type": "finding", "title": "Infected Host Identified: 147.32.84.165", "confidence": "CONFIRMED", "observation": "All 323K packets originate from or are destined to 147.32.84.165", "interpretation": "Single compromised host on CTU network -- Neris botnet", "timestamp": "2026-04-07T16:22:15.000Z" },
+    { "type": "finding", "title": "IRC-Based C2 Channel: irc.zief.pl", "confidence": "CONFIRMED", "observation": "DNS query for irc.zief.pl -- classic IRC botnet C2", "interpretation": "T1071.001 -- Neris botnet IRC C2 for receiving commands", "timestamp": "2026-04-07T16:22:16.000Z" },
+    { "type": "finding", "title": "DGA Domain Resolution -- Multiple Random Domains", "confidence": "CONFIRMED", "observation": "hcuewgbbnfdu1ew.com, jidsfijw.com, ksdiiewj.com, fgiiawee.com queried repeatedly", "interpretation": "T1568.002 -- Domain Generation Algorithm for fallback C2", "timestamp": "2026-04-07T16:22:17.000Z" },
+    { "type": "finding", "title": "Spam Bot Activity -- MX Record Lookups", "confidence": "CONFIRMED", "observation": "MX lookups for hotmail.com, gmail.com, yahoo.com, aol.com, web.de", "interpretation": "Mass-mailing spam capability via direct SMTP delivery", "timestamp": "2026-04-07T16:22:18.000Z" },
     { "type": "tool_call", "tool": "network_http_hosts", "args": "pcap_path=/evidence/ctu13-scenario1.pcap", "timestamp": "2026-04-07T16:22:23.000Z", "success": true, "return_code": 0, "duration_ms": 2990 },
-    { "type": "finding", "title": "Malware Payload Downloads — Multiple Executables", "confidence": "CONFIRMED", "observation": "ff.exe, kp.exe, 3425.exe, chooseee.exe, client.exe, fjuivgfhurew.exe downloaded with UA 'Download'", "interpretation": "T1105 — Modular malware architecture downloading additional capabilities", "timestamp": "2026-04-07T16:22:30.000Z" },
-    { "type": "finding", "title": "Encrypted C2 Beaconing — nucleardiscover.com & mewgost.com", "confidence": "CONFIRMED", "observation": "Repeated HTTP GETs to /sn.php with 256+ char hex-encoded c= parameters", "interpretation": "T1071.001, T1573.001, T1571 — Encrypted C2 on non-standard port 888", "timestamp": "2026-04-07T16:22:31.000Z" },
-    { "type": "finding", "title": "Info Stealer Gate — finalcortex.com", "confidence": "CONFIRMED", "observation": "GET ip.php then POST gate.php — classic info stealer exfiltration pattern", "interpretation": "T1041 — Credential exfiltration via gate.php (Zeus/SpyEye family pattern)", "timestamp": "2026-04-07T16:22:32.000Z" },
-    { "type": "finding", "title": "Click Fraud Module — ClickAdsByIE", "confidence": "CONFIRMED", "observation": "UA 'ClickAdsByIE 0.9.10' to a.95622.com with MAC address in URL params", "interpretation": "T1496 — Click fraud monetization with victim MAC tracking", "timestamp": "2026-04-07T16:22:33.000Z" },
+    { "type": "finding", "title": "Malware Payload Downloads -- Multiple Executables", "confidence": "CONFIRMED", "observation": "ff.exe, kp.exe, 3425.exe, chooseee.exe, client.exe, fjuivgfhurew.exe downloaded with UA 'Download'", "interpretation": "T1105 -- Modular malware architecture downloading additional capabilities", "timestamp": "2026-04-07T16:22:30.000Z" },
+    { "type": "finding", "title": "Encrypted C2 Beaconing -- nucleardiscover.com & mewgost.com", "confidence": "CONFIRMED", "observation": "Repeated HTTP GETs to /sn.php with 256+ char hex-encoded c= parameters", "interpretation": "T1071.001, T1573.001, T1571 -- Encrypted C2 on non-standard port 888", "timestamp": "2026-04-07T16:22:31.000Z" },
+    { "type": "finding", "title": "Info Stealer Gate -- finalcortex.com", "confidence": "CONFIRMED", "observation": "GET ip.php then POST gate.php -- classic info stealer exfiltration pattern", "interpretation": "T1041 -- Credential exfiltration via gate.php (Zeus/SpyEye family pattern)", "timestamp": "2026-04-07T16:22:32.000Z" },
+    { "type": "finding", "title": "Click Fraud Module -- ClickAdsByIE", "confidence": "CONFIRMED", "observation": "UA 'ClickAdsByIE 0.9.10' to a.95622.com with MAC address in URL params", "interpretation": "T1496 -- Click fraud monetization with victim MAC tracking", "timestamp": "2026-04-07T16:22:33.000Z" },
     { "type": "tool_call", "tool": "network_tshark_filter", "args": "display_filter=irc pcap_path=/evidence/ctu13-scenario1.pcap", "timestamp": "2026-04-07T16:22:43.000Z", "success": true, "return_code": 0, "duration_ms": 4553 },
     { "type": "tool_call", "tool": "network_tshark_filter", "args": "display_filter=tcp.port==25 pcap_path=/evidence/ctu13-scenario1.pcap", "timestamp": "2026-04-07T16:22:43.000Z", "success": true, "return_code": 0, "duration_ms": 817 },
-    { "type": "finding", "title": "P2P Botnet Proxy Network — CB2 Relay", "confidence": "CONFIRMED", "observation": "15+ global peers all responding with CB2=212.117.171.138:65500", "interpretation": "T1090.003 — P2P relay to main C2, no single point of failure", "timestamp": "2026-04-07T16:22:50.000Z" },
-    { "type": "finding", "title": "Direct SMTP Spam Delivery", "confidence": "CONFIRMED", "observation": "SMTP port 25 connections to Yahoo, AOL, Hotmail, Gmail mail servers", "interpretation": "T1048.003 — Active spam delivery bypassing legitimate mail relays", "timestamp": "2026-04-07T16:22:51.000Z" }
+    { "type": "finding", "title": "P2P Botnet Proxy Network -- CB2 Relay", "confidence": "CONFIRMED", "observation": "15+ global peers all responding with CB2=212.117.171.138:65500", "interpretation": "T1090.003 -- P2P relay to main C2, no single point of failure", "timestamp": "2026-04-07T16:22:50.000Z" },
+    { "type": "finding", "title": "Direct SMTP Spam Delivery", "confidence": "CONFIRMED", "observation": "SMTP port 25 connections to Yahoo, AOL, Hotmail, Gmail mail servers", "interpretation": "T1048.003 -- Active spam delivery bypassing legitimate mail relays", "timestamp": "2026-04-07T16:22:51.000Z" }
   ]
 }

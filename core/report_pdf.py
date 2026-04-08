@@ -47,6 +47,21 @@ from reportlab.platypus import (
 
 W, H = letter
 
+
+def _clean(text: str) -> str:
+    """Sanitize text for Helvetica (no Unicode em-dash, smart quotes, etc.)."""
+    return (str(text)
+            .replace("\u2014", "--")    # em dash
+            .replace("\u2013", "-")     # en dash
+            .replace("\u2018", "'")     # left single quote
+            .replace("\u2019", "'")     # right single quote
+            .replace("\u201c", '"')     # left double quote
+            .replace("\u201d", '"')     # right double quote
+            .replace("\u2026", "...")   # ellipsis
+            .replace("\u00a0", " ")     # non-breaking space
+            )
+
+
 # ── Palette ──
 BG       = HexColor("#FAFAF9")
 SURFACE  = HexColor("#FFFFFF")
@@ -162,8 +177,8 @@ def _stat(value, label):
 def _kv_table(rows, cw=None):
     if cw is None:
         cw = [1.5*inch, 5.1*inch]
-    data = [[Paragraph(k, _s("h3", spaceBefore=0, spaceAfter=0, fontSize=8)),
-             Paragraph(v, _s("body", spaceAfter=0, fontSize=8.5))] for k, v in rows]
+    data = [[Paragraph(_clean(k), _s("h3", spaceBefore=0, spaceAfter=0, fontSize=8)),
+             Paragraph(_clean(v), _s("body", spaceAfter=0, fontSize=8.5))] for k, v in rows]
     t = Table(data, colWidths=cw)
     t.setStyle(TableStyle([
         ("BACKGROUND", (0,0), (-1,-1), SURFACE),
@@ -181,9 +196,9 @@ def _data_table(headers, rows, cw=None):
     hs = _s("tbl_hdr")
     cs = _s("tbl_cell")
     ms = _s("tbl_mono")
-    data = [[Paragraph(h, hs) for h in headers]]
+    data = [[Paragraph(_clean(h), hs) for h in headers]]
     for row in rows:
-        data.append([Paragraph(str(c), ms if i == 0 else cs) for i, c in enumerate(row)])
+        data.append([Paragraph(_clean(str(c)), ms if i == 0 else cs) for i, c in enumerate(row)])
     if cw is None:
         cw = [6.6*inch / len(headers)] * len(headers)
     t = Table(data, colWidths=cw)
@@ -274,7 +289,7 @@ def generate_report_pdf_from_case(
         _s("caption")
     ))
     story.append(Spacer(1, 6))
-    story.append(Paragraph(case.get("summary", "No summary available."), _s("body_lg")))
+    story.append(Paragraph(_clean(case.get("summary", "No summary available.")), _s("body_lg")))
 
     story.append(Spacer(1, 12))
 
@@ -298,7 +313,7 @@ def generate_report_pdf_from_case(
     chain = case.get("attackChain", [])
     if chain:
         story.append(Paragraph("Attack Chain", _s("h2")))
-        chain_text = "  -->  ".join(c["label"] for c in chain)
+        chain_text = "  -->  ".join(_clean(c["label"]) for c in chain)
         story.append(Paragraph(chain_text, _s("body", textColor=RED, fontName="Helvetica-Bold", fontSize=8.5)))
 
     story.append(PageBreak())
@@ -371,11 +386,11 @@ def generate_report_pdf_from_case(
             marker = "!!!" if critical else "   "
 
             story.append(Paragraph(
-                f'<font color="#{color.hexval()[2:]}">{entry.get("date", "")}</font>'
-                f'  <b>{entry["title"]}</b>',
+                f'<font color="#{color.hexval()[2:]}">{_clean(entry.get("date", ""))}</font>'
+                f'  <b>{_clean(entry["title"])}</b>',
                 _s("h3", spaceBefore=4, fontSize=9)
             ))
-            story.append(Paragraph(entry.get("detail", ""), _s("body", fontSize=8)))
+            story.append(Paragraph(_clean(entry.get("detail", "")), _s("body", fontSize=8)))
             techs = entry.get("techs", [])
             if techs:
                 story.append(Paragraph(
@@ -411,13 +426,13 @@ def generate_report_pdf_from_case(
             elements = [
                 Paragraph(f"Finding {i}  |  {conf}", _s("tag", textColor=c)),
                 Spacer(1, 2),
-                Paragraph(f["title"], _s("h2", spaceBefore=0, fontSize=11)),
+                Paragraph(_clean(f["title"]), _s("h2", spaceBefore=0, fontSize=11)),
                 Spacer(1, 3),
-                Paragraph(f'<b>Observation:</b>  {f.get("observation", "")}', _s("body", fontSize=8.5)),
+                Paragraph(f'<b>Observation:</b>  {_clean(f.get("observation", ""))}', _s("body", fontSize=8.5)),
                 Spacer(1, 2),
-                Paragraph(f'<b>Interpretation:</b>  {f.get("interpretation", "")}', _s("body", fontSize=8.5, textColor=INK_3)),
+                Paragraph(f'<b>Interpretation:</b>  {_clean(f.get("interpretation", ""))}', _s("body", fontSize=8.5, textColor=INK_3)),
                 Spacer(1, 2),
-                Paragraph(f'Tools: {f.get("tools", "")}', _s("caption")),
+                Paragraph(f'Tools: {_clean(f.get("tools", ""))}', _s("caption")),
             ]
             data = [[elements]]
             t = Table(data, colWidths=[6.5*inch])
@@ -504,8 +519,8 @@ def generate_report_pdf_from_case(
             rc_str = str(rc) if rc == 0 else f"{rc} FAIL"
             sc = " [SELF-CORRECT]" if entry.get("selfCorrect") else ""
             cmd = entry.get("cmd", "")
-            if len(cmd) > 80:
-                cmd = cmd[:77] + "..."
+            if len(cmd) > 90:
+                cmd = cmd[:87] + "..."
             audit_rows.append((
                 entry.get("time", ""),
                 rc_str + sc,
@@ -516,7 +531,7 @@ def generate_report_pdf_from_case(
         story.append(_data_table(
             ["Time", "RC", "Command", "Duration"],
             audit_rows,
-            cw=[0.6*inch, 0.7*inch, 4.4*inch, 0.6*inch]
+            cw=[0.55*inch, 0.55*inch, 4.7*inch, 0.5*inch]
         ))
 
     # ─────────────────────────────────────
