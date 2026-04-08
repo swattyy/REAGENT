@@ -1,18 +1,20 @@
-# FIND EVIL! Hackathon - Dependencies
+# Reagent — Python Dependencies
 # MCP Server
-mcp
-fastmcp
-pydantic
-
+mcp>=1.27,<2
+fastmcp>=3.2,<4
+pydantic>=2.12,<3
 
 # Forensics tool wrappers
-python-magic
-yara-python
+python-magic>=0.4
+yara-python>=4.5
 
 # Logging & audit
-structlog
-rich
+structlog>=25.1
+rich>=14.0
+
+# Live dashboard server
+websockets>=16.0,<17
 
 # Testing
-pytest
-pytest-asyncio
+pytest>=9.0,<10
+pytest-asyncio>=1.0,<2

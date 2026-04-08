@@ -26,6 +26,7 @@ from agents.models import (
     Finding,
     InvestigationReport,
 )
+from agents.forensic_knowledge import enrich_tool_response
 from agents.playbooks import PLAYBOOKS
 from core.evidence import detect_evidence_type
 from core.knowledge_base import check_known_iocs, ingest_report, init_db
@@ -113,6 +114,16 @@ async def run_tool(tool_name: str, evidence_path: str, args: dict) -> dict:
     elif tool_name == "network_connections_summary":
         exec_args = ["-r", evidence_path, "-q", "-z", "conv,ip"]
         return await safe_exec("tshark", exec_args, evidence_files=[evidence_path], timeout=300, wsl_exec=False)
+
+    elif tool_name == "timeline_info":
+        return await safe_exec("pinfo.py", [evidence_path], evidence_files=[evidence_path], wsl_exec=False)
+
+    elif tool_name == "timeline_filter":
+        exec_args = ["-o", args.get("output_format", "json_line")]
+        exec_args.append(evidence_path)
+        if args.get("date_filter"):
+            exec_args.append(args["date_filter"])
+        return await safe_exec("psort.py", exec_args, evidence_files=[evidence_path], timeout=600, wsl_exec=False)
 
     elif tool_name == "search_evidence_strings":
         # Tier 3 fallback — run strings search via safe_exec
@@ -554,6 +565,60 @@ class Coordinator:
         return findings
 
     # ------------------------------------------------------------------
+    # Timeline finding extractors
+    # ------------------------------------------------------------------
+
+    _TIMELINE_SUSPICIOUS_SOURCES = re.compile(
+        r"(?i)(prefetch|amcache|userassist|shimcache|appcompat|mru|jump.?list)",
+    )
+    _TIMELINE_PERSISTENCE_KEYS = re.compile(
+        r"(?i)(run\\|runonce\\|services\\|currentversion\\explorer\\shell)",
+    )
+
+    def _extract_findings_from_timeline(self, stdout: str, tool_run_id: str) -> list[Finding]:
+        """Parse timeline output (JSON or CSV) and flag suspicious events."""
+        findings = []
+        for line in stdout.strip().split("\n"):
+            line = line.strip()
+            if not line:
+                continue
+
+            # Executables in temp/suspicious paths
+            if self._SUSPICIOUS_PATHS.search(line) and self._SUSPICIOUS_EXTS.search(line):
+                findings.append(Finding(
+                    title="Timeline: executable in suspicious path",
+                    description=f"Timeline event references executable in unusual location",
+                    confidence=Confidence.INFERRED,
+                    tool_used="timeline_filter",
+                    raw_output=line[:500],
+                    mitre_attack=["T1059"],
+                ))
+
+            # Persistence registry keys
+            if self._TIMELINE_PERSISTENCE_KEYS.search(line):
+                findings.append(Finding(
+                    title="Timeline: registry persistence modification",
+                    description="Timeline event shows modification to a known persistence registry key",
+                    confidence=Confidence.INFERRED,
+                    tool_used="timeline_filter",
+                    raw_output=line[:500],
+                    mitre_attack=["T1547.001"],
+                ))
+
+            # Execution artifacts (Prefetch, AmCache, ShimCache, etc.)
+            if self._TIMELINE_SUSPICIOUS_SOURCES.search(line) and self._SUSPICIOUS_EXTS.search(line):
+                findings.append(Finding(
+                    title="Timeline: execution artifact detected",
+                    description="Execution evidence from forensic artifact (Prefetch/AmCache/ShimCache)",
+                    confidence=Confidence.CONFIRMED,
+                    tool_used="timeline_filter",
+                    raw_output=line[:500],
+                    mitre_attack=["T1059"],
+                ))
+
+        return findings
+
+    # ------------------------------------------------------------------
     # Completion verification
     # ------------------------------------------------------------------
 
@@ -618,6 +683,21 @@ class Coordinator:
                 )
                 stdout = result.get("stdout", "")
 
+                # Enrich with forensic domain knowledge (mirrors MCP path)
+                knowledge_key = step["tool"]
+                if step["tool"] == "volatility_run":
+                    knowledge_key = step["args"].get("plugin", step["tool"])
+                enriched = enrich_tool_response(
+                    knowledge_key,
+                    stdout,
+                    result.get("return_code", -1),
+                )
+                # Attach enriched output to the tool run record
+                for tr in self.report.tools_run:
+                    if tr.id == tool_run_id:
+                        tr.enriched_output = enriched
+                        break
+
                 # --- Extract findings based on tool type ---
                 new_findings: list[Finding] = []
 
@@ -651,6 +731,9 @@ class Coordinator:
 
                 elif step["tool"] == "network_http_hosts":
                     new_findings = self._extract_findings_from_http(stdout, tool_run_id)
+
+                elif step["tool"] == "timeline_filter":
+                    new_findings = self._extract_findings_from_timeline(stdout, tool_run_id)
 
                 for f in new_findings:
                     self.report.add_finding(f, tool_run_id=tool_run_id)

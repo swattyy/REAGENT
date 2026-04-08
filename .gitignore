@@ -20,6 +20,10 @@ venv/
 *.swp
 *.swo
 
+# Node
+node_modules/
+dashboard/node_modules/
+
 # OS
 Thumbs.db
 .DS_Store
@@ -46,6 +50,9 @@ knowledge.db
 logs/*.log
 logs/*.json
 logs/*.jsonl
+
+# Reports (generated per-investigation)
+reports/DFIR_Report_*.pdf
 
 # Cases (generated per-investigation)
 /cases/

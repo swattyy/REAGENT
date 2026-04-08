@@ -71,8 +71,9 @@ graph TB
         AU["Audit Log<br/>JSONL + SHA-256"]
     end
 
-    subgraph docker ["Docker (SIFT Workstation)"]
+    subgraph docker ["Docker (Full SIFT Workstation)"]
         EV["/evidence/<br/>read-only mount"]
+        TOOLS["200+ forensic tools<br/>via sift-saltstack"]
     end
 
     FK["17 Forensic Knowledge Bases"]
@@ -141,26 +142,31 @@ Full reports: [`docs/investigation_report.md`](docs/investigation_report.md) | [
 
 ### Prerequisites
 
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/)
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/) (must be running)
+- Python 3.10+ (for tests and dashboard server)
+- [Node.js 18+](https://nodejs.org/) (optional, for the live investigation dashboard)
 
 ### Setup
 
 ```bash
-# Clone and build
 git clone https://github.com/swattyy/REAGENT.git
 cd REAGENT
-docker compose up -d
-
-# Install dependencies
-pip install -r requirements.txt
-
-# Place evidence in test_data/ (mounted read-only at /evidence/ in Docker)
-
-# Open in VS Code with Claude Code extension
-# MCP server connects automatically via .mcp.json
+bash setup.sh
 ```
 
+`setup.sh` handles everything:
+- Finds Docker (even if it's not on PATH on Windows)
+- Builds the full SIFT Workstation container (~4.5GB, 200+ forensic tools via [sift-saltstack](https://github.com/teamdfir/sift-saltstack))
+- Verifies core forensic tools are working (Sleuth Kit, Volatility 3, Plaso, YARA, Zimmerman EZ Tools, etc.)
+- Installs Python dependencies and (optionally) dashboard dependencies
+
+First build takes 15-20 minutes. Subsequent builds use Docker layer cache.
+
+Place evidence files in `test_data/` -- they're mounted read-only at `/evidence/` inside the container.
+
 ### Run an Investigation
+
+Open the project in VS Code with the Claude Code extension. The MCP server connects automatically via `.mcp.json` (no manual server start needed).
 
 Tell Claude Code to investigate:
 
@@ -176,6 +182,25 @@ Claude will:
 5. Cross-check IOCs against the knowledge base for prior case correlation
 6. Verify all playbook steps completed before finishing
 7. Generate a structured report with MITRE ATT&CK mapping
+
+### Start a Case (Optional)
+
+```bash
+bash new-case.sh CASE-ID /path/to/evidence "Your Name"
+cd cases/CASE-ID
+claude    # Opens Claude Code scoped to this case
+```
+
+This creates a case directory with its own `CLAUDE.md` and MCP config, useful for organizing multi-case work.
+
+### Live Dashboard (Optional)
+
+```bash
+cd dashboard && npm run dev     # Starts at http://localhost:5173
+python live/server.py            # WebSocket server for real-time events
+```
+
+Run an investigation in Claude Code and watch tool calls and findings stream to the dashboard in real time.
 
 ### Run Tests
 

@@ -8,7 +8,7 @@ from agents.models import EvidenceType
 EXTENSION_MAP: dict[str, EvidenceType] = {
     # Memory dumps
     ".vmem": EvidenceType.MEMORY,
-    ".img": EvidenceType.MEMORY,
+    ".img": EvidenceType.DISK,
     ".raw": EvidenceType.MEMORY,
     ".dmp": EvidenceType.MEMORY,
     ".lime": EvidenceType.MEMORY,

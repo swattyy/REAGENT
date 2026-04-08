@@ -24,10 +24,11 @@ from typing import Annotated, Literal
 from mcp.server.fastmcp import FastMCP
 from pydantic import Field
 
-from guardrails import safe_exec, get_session_path, truncate_output, validate_evidence_path
-
-# Add parent dir to path so we can import from agents/
+# Add mcp_server/ and parent dir to path for imports
+sys.path.insert(0, os.path.dirname(__file__))
 sys.path.insert(0, str(os.path.join(os.path.dirname(__file__), "..")))
+
+from guardrails import safe_exec, get_session_path, truncate_output, validate_evidence_path
 from agents.forensic_knowledge import TOOL_KNOWLEDGE
 
 # ---------------------------------------------------------------------------

@@ -49,6 +49,7 @@ class ToolRun(BaseModel):
     tool: str
     args: dict[str, Any] = Field(default_factory=dict)
     result_summary: str = ""
+    enriched_output: str = ""
     finding_ids: list[str] = Field(default_factory=list)
     retry_of: str | None = None
     retry_reason: str | None = None

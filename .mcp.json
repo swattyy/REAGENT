@@ -12,14 +12,6 @@
         "-e", "SIFT_WSL_EXEC=false",
         "reagent-sift"
       ]
-    },
-    "obsidian": {
-      "command": "npx",
-      "args": [
-        "@bitbonsai/mcpvault@latest",
-        "<local-path>"
-      ]
-    },
     }
   }
 }

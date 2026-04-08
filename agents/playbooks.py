@@ -161,8 +161,53 @@ NETWORK_PLAYBOOK = [
 ]
 
 
+TIMELINE_PLAYBOOK = [
+    {
+        "name": "Get Plaso storage info",
+        "tool": "timeline_info",
+        "args": {},
+        "purpose": "Determine parsers used, event count, and time range of the timeline",
+        "on_finding": "continue with filtered analysis",
+        "on_empty": "abort",
+    },
+    {
+        "name": "Filter recent events as JSON",
+        "tool": "timeline_filter",
+        "args": {"output_format": "json_line"},
+        "purpose": "Extract timeline events in structured JSON for analysis",
+        "on_finding": "flag suspicious file modifications, process executions, lateral movement timestamps",
+        "on_empty": "self-correct",
+    },
+    {
+        "name": "Filter for execution-related events",
+        "tool": "timeline_filter",
+        "args": {"output_format": "json_line", "date_filter": "source_short == 'WEBHIST' OR source_short == 'EVT' OR source_short == 'PE'"},
+        "purpose": "Narrow to web history, event logs, and PE compilation timestamps",
+        "on_finding": "flag suspicious URLs, logon events, recently compiled binaries",
+        "on_empty": "note and continue",
+    },
+    {
+        "name": "Filter for file system activity",
+        "tool": "timeline_filter",
+        "args": {"output_format": "l2tcsv", "date_filter": "source_short == 'FILE'"},
+        "purpose": "Identify file creation, modification, and deletion patterns",
+        "on_finding": "flag files in temp dirs, executables in unusual locations, timestomping anomalies",
+        "on_empty": "note and continue",
+    },
+    {
+        "name": "Filter for registry events",
+        "tool": "timeline_filter",
+        "args": {"output_format": "json_line", "date_filter": "source_short == 'REG'"},
+        "purpose": "Find persistence mechanisms and configuration changes in registry",
+        "on_finding": "flag Run/RunOnce keys, service installations, suspicious registry modifications",
+        "on_empty": "continue",
+    },
+]
+
+
 PLAYBOOKS = {
     "memory": MEMORY_PLAYBOOK,
     "disk": DISK_PLAYBOOK,
     "network": NETWORK_PLAYBOOK,
+    "timeline": TIMELINE_PLAYBOOK,
 }

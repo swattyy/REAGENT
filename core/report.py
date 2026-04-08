@@ -1,10 +1,15 @@
 """Structured report generation from investigation findings.
 
-Outputs both JSON (for audit trail) and human-readable text.
+Outputs both JSON (for audit trail), human-readable text, and
+dashboard-format case JSON (for PDF generation via report_pdf).
 """
 from __future__ import annotations
 
-from agents.models import InvestigationReport
+import re
+from datetime import timezone
+from typing import Any
+
+from agents.models import InvestigationReport, Finding
 
 
 def to_json(report: InvestigationReport) -> str:
@@ -130,3 +135,250 @@ def to_text(
     lines.append(f"{'=' * 60}")
     lines.append("END OF REPORT")
     return "\n".join(lines)
+
+
+# ── Conversion: InvestigationReport → dashboard case JSON ──
+
+# Regex to pull MITRE technique IDs like T1071.001 from free-text strings
+_MITRE_RE = re.compile(r"T\d{4}(?:\.\d{3})?")
+
+# Mapping from technique ID to (name, tactic) — extended as needed.
+_MITRE_CATALOG: dict[str, tuple[str, str]] = {
+    "T1071": ("Application Layer Protocol", "Command and Control"),
+    "T1071.001": ("Web Protocols", "Command and Control"),
+    "T1071.004": ("DNS", "Command and Control"),
+    "T1568.002": ("Domain Generation Algorithms", "Command and Control"),
+    "T1573": ("Encrypted Channel", "Command and Control"),
+    "T1573.001": ("Symmetric Cryptography", "Command and Control"),
+    "T1571": ("Non-Standard Port", "Command and Control"),
+    "T1090.003": ("Multi-hop Proxy", "Command and Control"),
+    "T1008": ("Fallback Channels", "Command and Control"),
+    "T1132": ("Data Encoding", "Command and Control"),
+    "T1105": ("Ingress Tool Transfer", "Command and Control"),
+    "T1041": ("Exfiltration Over C2 Channel", "Exfiltration"),
+    "T1048": ("Exfiltration Over Alternative Protocol", "Exfiltration"),
+    "T1048.003": ("Exfiltration Over Unencrypted Non-C2 Protocol", "Exfiltration"),
+    "T1496": ("Resource Hijacking", "Impact"),
+    "T1016": ("System Network Configuration Discovery", "Discovery"),
+    "T1059": ("Command and Scripting Interpreter", "Execution"),
+    "T1059.001": ("PowerShell", "Execution"),
+    "T1059.003": ("Windows Command Shell", "Execution"),
+    "T1204": ("User Execution", "Execution"),
+    "T1547.001": ("Registry Run Keys / Startup Folder", "Persistence"),
+    "T1053": ("Scheduled Task/Job", "Persistence"),
+    "T1078": ("Valid Accounts", "Persistence"),
+    "T1555": ("Credentials from Password Stores", "Credential Access"),
+    "T1003": ("OS Credential Dumping", "Credential Access"),
+    "T1566": ("Phishing", "Initial Access"),
+    "T1190": ("Exploit Public-Facing Application", "Initial Access"),
+    "T1027": ("Obfuscated Files or Information", "Defense Evasion"),
+    "T1055": ("Process Injection", "Defense Evasion"),
+    "T1070": ("Indicator Removal", "Defense Evasion"),
+    "T1021": ("Remote Services", "Lateral Movement"),
+    "T1021.001": ("Remote Desktop Protocol", "Lateral Movement"),
+    "T1570": ("Lateral Tool Transfer", "Lateral Movement"),
+    "T1486": ("Data Encrypted for Impact", "Impact"),
+}
+
+
+def _extract_iocs_from_finding(finding: Finding) -> list[dict[str, str]]:
+    """Best-effort IOC extraction from a finding's text fields."""
+    iocs: list[dict[str, str]] = []
+    text = f"{finding.title} {finding.description} {finding.raw_output}"
+
+    # IP addresses (simple v4)
+    for ip in re.findall(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", text):
+        # Skip common non-IOC IPs
+        if ip.startswith(("0.", "127.", "255.")):
+            continue
+        iocs.append({"type": "IP", "value": ip, "context": finding.title})
+
+    # Domains — word.word.tld patterns (skip common ones)
+    skip_domains = {"github.com", "google.com", "microsoft.com", "python.org"}
+    for domain in re.findall(r"\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b", text.lower()):
+        if domain in skip_domains or domain.endswith((".local", ".internal")):
+            continue
+        # Only include if it looks like an actual domain (has at least one dot)
+        parts = domain.split(".")
+        if len(parts) >= 2 and len(parts[-1]) >= 2:
+            iocs.append({"type": "DOMAIN", "value": domain, "context": finding.title})
+
+    # File hashes (MD5, SHA1, SHA256)
+    for h in re.findall(r"\b[a-fA-F0-9]{32,64}\b", text):
+        if len(h) == 32:
+            iocs.append({"type": "MD5", "value": h, "context": finding.title})
+        elif len(h) == 40:
+            iocs.append({"type": "SHA1", "value": h, "context": finding.title})
+        elif len(h) == 64:
+            iocs.append({"type": "SHA256", "value": h, "context": finding.title})
+
+    return iocs
+
+
+def _build_timeline_from_findings(findings: list[Finding]) -> list[dict[str, Any]]:
+    """Build a timeline from findings sorted by timestamp."""
+    entries = []
+    for f in sorted(findings, key=lambda x: x.timestamp):
+        techs = []
+        for tid in f.mitre_attack:
+            name_tactic = _MITRE_CATALOG.get(tid)
+            if name_tactic:
+                techs.append(f"{tid} {name_tactic[0]}")
+            else:
+                techs.append(tid)
+
+        is_critical = f.confidence.value == "confirmed"
+        entries.append({
+            "date": f.timestamp.strftime("%H:%M:%S"),
+            "title": f.title,
+            "detail": f.description,
+            "techs": techs,
+            "critical": is_critical,
+        })
+    return entries
+
+
+def _build_mitre_techniques(findings: list[Finding]) -> list[dict[str, str]]:
+    """Collect unique MITRE techniques from all findings."""
+    seen: set[str] = set()
+    techniques: list[dict[str, str]] = []
+    for f in findings:
+        for tid in f.mitre_attack:
+            if tid in seen:
+                continue
+            seen.add(tid)
+            name_tactic = _MITRE_CATALOG.get(tid)
+            if name_tactic:
+                techniques.append({
+                    "id": tid,
+                    "name": name_tactic[0],
+                    "tactic": name_tactic[1],
+                })
+            else:
+                techniques.append({
+                    "id": tid,
+                    "name": tid,
+                    "tactic": "Unknown",
+                })
+    return techniques
+
+
+def investigation_report_to_case_json(
+    report: InvestigationReport,
+    case_name: str | None = None,
+    host: str = "",
+    ip: str = "",
+    os_name: str = "",
+) -> dict[str, Any]:
+    """Convert an InvestigationReport to dashboard-format case JSON.
+
+    The returned dict matches the schema expected by
+    ``core.report_pdf.generate_report_pdf_from_case`` and the dashboard
+    frontend (dashboard/public/cases/*.json).
+
+    Args:
+        report: Completed investigation report (Pydantic model).
+        case_name: Human-readable case name. Defaults to case_id.
+        host: Subject hostname (optional, for cover page).
+        ip: Subject IP address (optional).
+        os_name: Operating system description (optional).
+
+    Returns:
+        dict suitable for ``json.dumps()`` or passing directly to
+        ``generate_report_pdf_from_case`` (write to a temp file first).
+    """
+    summary = report.summary()
+
+    # ── Stats row ──
+    stats = [
+        {"value": str(summary["total"]), "label": "Findings"},
+        {"value": str(summary["confirmed"]), "label": "Confirmed"},
+        {"value": str(summary["inferred"]), "label": "Inferred"},
+        {"value": str(summary["tools_run"]), "label": "Tools Run"},
+        {"value": str(summary["self_corrections"]), "label": "Self-Corrections"},
+        {"value": str(summary["errors"]), "label": "Errors"},
+    ]
+
+    # ── Findings (observation/interpretation split) ──
+    dashboard_findings: list[dict[str, Any]] = []
+    for f in report.findings:
+        dashboard_findings.append({
+            "confidence": f.confidence.value.upper(),
+            "title": f.title,
+            "observation": f.description,
+            "interpretation": "; ".join(f.supporting_findings) if f.supporting_findings else f.description,
+            "tools": f"{f.tool_used}({', '.join(f'{k}={v}' for k, v in f.tool_args.items())})" if f.tool_args else f.tool_used,
+        })
+
+    # ── IOCs (deduplicated) ──
+    ioc_seen: set[str] = set()
+    iocs: list[dict[str, str]] = []
+    for f in report.findings:
+        for ioc in _extract_iocs_from_finding(f):
+            key = f"{ioc['type']}:{ioc['value']}"
+            if key not in ioc_seen:
+                ioc_seen.add(key)
+                iocs.append(ioc)
+
+    # ── MITRE ATT&CK ──
+    mitre_techniques = _build_mitre_techniques(report.findings)
+
+    # ── Attack chain (unique MITRE tactics in order of appearance) ──
+    attack_chain: list[dict[str, str]] = []
+    seen_labels: set[str] = set()
+    for f in report.findings:
+        for tid in f.mitre_attack:
+            name_tactic = _MITRE_CATALOG.get(tid)
+            label = name_tactic[0] if name_tactic else tid
+            if label not in seen_labels:
+                seen_labels.add(label)
+                attack_chain.append({
+                    "label": label,
+                    "color": "bg-red-500/10 text-red-400 border-red-500/30",
+                })
+
+    # ── Timeline ──
+    timeline = _build_timeline_from_findings(report.findings)
+
+    # ── Audit log ──
+    audit_log: list[dict[str, Any]] = []
+    for tr in report.tools_run:
+        args_str = ", ".join(f"{k}={v}" for k, v in tr.args.items())
+        cmd = f"{tr.tool} {args_str}".strip()
+        is_self_correct = tr.retry_of is not None
+        audit_log.append({
+            "time": tr.timestamp.strftime("%H:%M:%S"),
+            "rc": 0,
+            "cmd": cmd,
+            "dur": "",
+            "selfCorrect": is_self_correct,
+        })
+
+    # ── Date ──
+    date_str = report.started_at.strftime("%Y-%m-%d")
+
+    case: dict[str, Any] = {
+        "id": report.case_id,
+        "name": case_name or report.case_id,
+        "host": host,
+        "ip": ip,
+        "os": os_name or report.evidence_type,
+        "evidence": report.evidence_path,
+        "date": date_str,
+        "stats": stats,
+        "summary": (
+            f"Investigation {report.case_id}: {summary['total']} findings "
+            f"({summary['confirmed']} confirmed, {summary['inferred']} inferred, "
+            f"{summary['uncertain']} uncertain). {summary['tools_run']} tools executed "
+            f"with {summary['self_corrections']} self-corrections."
+        ),
+        "attackChain": attack_chain,
+        "timeline": timeline,
+        "findings": dashboard_findings,
+        "iocs": iocs,
+        "mitreTechniques": mitre_techniques,
+        "yaraRules": [],
+        "auditLog": audit_log,
+        "liveEvents": [],
+    }
+    return case

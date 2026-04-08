@@ -4,14 +4,10 @@ services:
     image: reagent-sift
     container_name: reagent-sift
     volumes:
-      # Mount evidence files read-only
       - ./test_data:/evidence:ro
       - ./cases:/cases
-      # Output directories
       - ./logs:/app/logs
       - ./live:/app/live
-    ports:
-      - "8765:8765"
     environment:
       - AUDIT_LOG_DIR=/app/logs
       - VOL_PATH=/usr/local/bin/vol
