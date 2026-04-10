@@ -18,8 +18,6 @@ set -uo pipefail
 WSL_DISTRO="${WSL_DISTRO:-REAGENT-SIFT}"
 WSL_USER="${WSL_USER:-reagent}"
 ROOTFS_URL="https://cloud-images.ubuntu.com/wsl/jammy/current/ubuntu-jammy-wsl-amd64-ubuntu22.04lts.rootfs.tar.gz"
-CAST_VERSION="v1.0.13"
-CAST_URL="https://github.com/ekristen/cast/releases/download/${CAST_VERSION}/cast-${CAST_VERSION}-linux-amd64.deb"
 IMAGE_NAME="reagent-sift"
 BUILD_LOG="build.log"
 FORCE_WSL=false
@@ -59,6 +57,74 @@ spinner() {
     done
     printf '\r'
 }
+
+# ── Forensic toolkit install script (used by WSL + native paths) ─────────
+# Tier 1 (set -e):  Bootstrap + core stack (Sleuth Kit, Plaso, Volatility).
+#                   These MUST succeed — MCP server depends on them.
+# Tier 2 (set +e):  Zeek + RegRipper. Third-party / network-dependent.
+#                   Failures degrade functionality but don't block install.
+INSTALL_FORENSIC_TOOLS=$(cat <<'INSTALL_EOF'
+set -uo pipefail
+export DEBIAN_FRONTEND=noninteractive
+
+# ── Tier 1 (hard fail): bootstrap + core forensic stack ──────────────────
+set -e
+
+apt-get update
+apt-get install -y --no-install-recommends \
+    ca-certificates curl wget gnupg sudo \
+    software-properties-common \
+    python3 python3-pip python3-venv \
+    git file grep coreutils perl unzip libmagic1 \
+    sleuthkit \
+    tshark \
+    yara \
+    binutils \
+    ssdeep \
+    libimage-exiftool-perl \
+    ewf-tools
+
+# Plaso + bulk_extractor (Gift PPA — pre-built debs)
+add-apt-repository -y ppa:gift/stable
+apt-get update
+apt-get install -y --no-install-recommends \
+    python3-plaso plaso-tools \
+    bulk-extractor
+
+# Volatility 3 (isolated pip venv — MCP requires it)
+python3 -m venv /opt/volatility3
+/opt/volatility3/bin/pip install --quiet --no-cache-dir volatility3
+ln -sf /opt/volatility3/bin/vol /usr/local/bin/vol
+ln -sf /opt/volatility3/bin/volshell /usr/local/bin/volshell
+
+# ── Tier 2 (soft fail): third-party / network-dependent ──────────────────
+set +e
+
+# Zeek (openSUSE Build Service — third-party repo)
+{
+    echo 'deb http://download.opensuse.org/repositories/security:/zeek/xUbuntu_22.04/ /' \
+        > /etc/apt/sources.list.d/zeek.list && \
+    curl -fsSL 'https://download.opensuse.org/repositories/security:zeek/xUbuntu_22.04/Release.key' \
+        | gpg --dearmor -o /etc/apt/trusted.gpg.d/zeek.gpg && \
+    apt-get update && \
+    apt-get install -y --no-install-recommends zeek && \
+    ln -sf /opt/zeek/bin/zeek /usr/local/bin/zeek
+} || echo "[WARN] Zeek install failed — network forensics degraded"
+
+# RegRipper (no apt package — git clone from GitHub)
+{
+    git clone --depth 1 https://github.com/keydet89/RegRipper3.0.git /opt/regripper && \
+    ln -sf /opt/regripper/rip.pl /usr/local/bin/rip.pl && \
+    chmod +x /opt/regripper/rip.pl
+} || echo "[WARN] RegRipper install failed — registry analysis degraded"
+
+# Cleanup (best-effort)
+apt-get clean || true
+rm -rf /var/lib/apt/lists/* || true
+
+exit 0
+INSTALL_EOF
+)
 
 echo
 echo "  ╔══════════════════════════════════════╗"
@@ -223,58 +289,32 @@ if [[ "$METHOD" == "wsl" ]]; then
     fi
 
     if [[ "$SIFT_INSTALLED" == "false" ]]; then
-        # Bootstrap apt + curl in case the rootfs is bare (cloud-image is, mostly)
-        info "Bootstrapping apt + curl in $WSL_DISTRO..."
-        wsl -d "$WSL_DISTRO" -u root -- bash -c "
-            export DEBIAN_FRONTEND=noninteractive
-            apt-get update -q >/dev/null 2>&1 || true
-            apt-get install -y -q curl ca-certificates sudo >/dev/null 2>&1 || true
-        " 2>&1 | tr -d '\0' >/dev/null || true
-
-        # Install cast if needed
-        if ! wsl -d "$WSL_DISTRO" -u root -- bash -c 'command -v cast' >/dev/null 2>&1; then
-            info "Installing cast package manager..."
-            wsl -d "$WSL_DISTRO" -u root -- bash -c "
-                set -e
-                export DEBIAN_FRONTEND=noninteractive
-                curl -fsSL '$CAST_URL' -o /tmp/cast.deb
-                apt-get install -y -q /tmp/cast.deb >/dev/null 2>&1 || dpkg -i /tmp/cast.deb || apt-get install -y -f
-                rm -f /tmp/cast.deb
-            " 2>&1 | tr -d '\0' | grep -v "^$" || true
-
-            if wsl -d "$WSL_DISTRO" -u root -- bash -c 'command -v cast' >/dev/null 2>&1; then
-                ok "cast installed"
-            else
-                die "Failed to install cast. Check network connection and try again."
-            fi
-        else
-            ok "cast already installed"
-        fi
-
-        # Install SIFT
-        info "Installing SIFT Workstation (200+ forensic tools)..."
-        info "This takes 15-20 minutes. Go grab a coffee."
+        info "Installing forensic toolkit (direct apt — no Salt)..."
+        info "This takes ~5-8 minutes."
         echo
 
         START_TIME=$SECONDS
-        wsl -d "$WSL_DISTRO" -u root -- bash -c \
-            "cast install --mode=server --user=$WSL_USER teamdfir/sift-saltstack 2>&1" \
+        printf '%s\n' "$INSTALL_FORENSIC_TOOLS" \
+            | wsl -d "$WSL_DISTRO" -u root -- bash -s \
             > sift-install.log 2>&1 &
         SIFT_PID=$!
 
-        spinner "$SIFT_PID" "Installing SIFT Workstation (log → sift-install.log)"
+        spinner "$SIFT_PID" "Installing forensic toolkit (log → sift-install.log)"
         wait "$SIFT_PID"
         SIFT_EXIT=$?
         ELAPSED=$(( SECONDS - START_TIME ))
 
         if [[ $SIFT_EXIT -eq 0 ]]; then
-            ok "SIFT installed in ${ELAPSED}s"
+            ok "Forensic toolkit installed in ${ELAPSED}s"
+            # Surface tier-2 warnings (Zeek/RegRipper) without failing the install
+            if grep -q '^\[WARN\]' sift-install.log 2>/dev/null; then
+                while IFS= read -r line; do warn "${line#[WARN] }"; done \
+                    < <(grep '^\[WARN\]' sift-install.log)
+            fi
         else
             echo
-            warn "SIFT install had errors (exit code $SIFT_EXIT)."
-            warn "This is often normal — some optional tools fail."
-            warn "Check sift-install.log for details."
-            info "Continuing with verification..."
+            tail -30 sift-install.log
+            die "Install failed (exit $SIFT_EXIT). See sift-install.log."
         fi
     fi
 
@@ -308,30 +348,25 @@ if [[ "$METHOD" == "wsl" ]]; then
     check_wsl "Python 3"              "python3 --version"
 
     echo
-    echo "  SIFT Tools"
-    echo "  ──────────"
+    echo "  Forensic Tools"
+    echo "  ──────────────"
     check_wsl "Plaso (log2timeline)"   "log2timeline.py --version"
     check_wsl "Plaso (psort)"          "psort.py --version"
     check_wsl "bulk_extractor"         "which bulk_extractor"
-    check_wsl "RegRipper"              "test -f /usr/share/regripper/rip.pl || test -f /usr/local/bin/rip.pl"
     check_wsl "ExifTool"               "exiftool -ver"
-    check_wsl "foremost"               "foremost -V"
     check_wsl "ssdeep"                 "ssdeep -V"
-    check_wsl "hashdeep"               "hashdeep -V"
-    check_wsl "ewfinfo"                "ewfinfo -V"                   "no"
+    check_wsl "ewfinfo"                "ewfinfo -V"
 
     echo
     echo "  Network Forensics"
     echo "  ─────────────────"
-    check_wsl "Zeek"                   "zeek --version || /opt/zeek/bin/zeek --version"  "no"
-    check_wsl "capinfos"               "capinfos --version"           "no"
+    check_wsl "capinfos"               "capinfos --version"
+    check_wsl "Zeek (tier-2)"          "zeek --version || /opt/zeek/bin/zeek --version"  "no"
 
     echo
-    echo "  Zimmerman Tools (.NET)"
-    echo "  ──────────────────────"
-    check_wsl "MFTECmd"                "MFTECmd --help"               "no"
-    check_wsl "EvtxECmd"               "EvtxECmd --help"              "no"
-    check_wsl "RECmd"                  "RECmd --help"                 "no"
+    echo "  Registry"
+    echo "  ────────"
+    check_wsl "RegRipper (tier-2)"     "test -f /opt/regripper/rip.pl || test -f /usr/local/bin/rip.pl"  "no"
 
     echo
     echo "  MCP Server"
@@ -429,21 +464,47 @@ fi
 # Native Linux Install (running directly on Ubuntu)
 # ═══════════════════════════════════════════════════════════════════════════
 if [[ "$METHOD" == "native" ]]; then
-    step "1/4" "Checking SIFT Workstation"
+    step "1/4" "Checking forensic tools"
 
     TOOLS_FOUND=0
     for tool in vol fls yara tshark log2timeline.py; do
         command -v "$tool" >/dev/null 2>&1 && ((TOOLS_FOUND++))
     done
 
-    if [[ $TOOLS_FOUND -lt 3 ]]; then
-        info "SIFT not fully installed. Install with:"
-        info "  curl -sL '$CAST_URL' -o /tmp/cast.deb && sudo dpkg -i /tmp/cast.deb"
-        info "  sudo cast install --mode=server --user=\$USER teamdfir/sift-saltstack"
-        warn "Re-run setup.sh after SIFT is installed."
-        exit 1
+    if [[ $TOOLS_FOUND -ge 3 ]]; then
+        ok "Forensic tools already installed ($TOOLS_FOUND/5 key tools found)"
+    else
+        info "Installing forensic toolkit (direct apt — no Salt)..."
+        info "This takes ~5-8 minutes. Sudo password may be required."
+        echo
+
+        if ! command -v sudo >/dev/null 2>&1; then
+            die "sudo not found. Install sudo, or run setup.sh as root."
+        fi
+
+        START_TIME=$SECONDS
+        printf '%s\n' "$INSTALL_FORENSIC_TOOLS" \
+            | sudo bash -s \
+            > sift-install.log 2>&1 &
+        INSTALL_PID=$!
+
+        spinner "$INSTALL_PID" "Installing forensic toolkit (log → sift-install.log)"
+        wait "$INSTALL_PID"
+        INSTALL_EXIT=$?
+        ELAPSED=$(( SECONDS - START_TIME ))
+
+        if [[ $INSTALL_EXIT -eq 0 ]]; then
+            ok "Forensic toolkit installed in ${ELAPSED}s"
+            if grep -q '^\[WARN\]' sift-install.log 2>/dev/null; then
+                while IFS= read -r line; do warn "${line#[WARN] }"; done \
+                    < <(grep '^\[WARN\]' sift-install.log)
+            fi
+        else
+            echo
+            tail -30 sift-install.log
+            die "Install failed (exit $INSTALL_EXIT). See sift-install.log."
+        fi
     fi
-    ok "SIFT installed ($TOOLS_FOUND/5 key tools found)"
 
     step "2/4" "Installing Python dependencies"
     pip3 install -r requirements.txt --quiet 2>&1 | tail -3 \
