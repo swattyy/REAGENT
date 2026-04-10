@@ -140,11 +140,16 @@ bash setup.sh
 The setup script auto-detects your platform and chooses the best install method:
 
 **On Windows (WSL mode — recommended):**
-1. Checks if Ubuntu 22.04 WSL distro exists → installs it if needed
-2. Detects if a user account exists → prompts you to create one if needed
-3. Checks if SIFT is already installed → skips if found
-4. Installs [cast](https://github.com/ekristen/cast) + full [SIFT Workstation](https://www.sans.org/tools/sift-workstation/) (200+ forensic tools)
-5. Verifies all tools and configures the MCP server
+1. Downloads the official Ubuntu 22.04 WSL rootfs from [cloud-images.ubuntu.com](https://cloud-images.ubuntu.com/wsl/jammy/current/) (~325 MB, cached after first run)
+2. Imports it as a **dedicated `REAGENT-SIFT` distro** via `wsl --import` — your other WSL distros are never touched
+3. Creates a `reagent` user inside non-interactively (passwordless sudo, set as default) — no PowerShell detour
+4. Installs [cast](https://github.com/ekristen/cast) + the full [SIFT Workstation](https://www.sans.org/tools/sift-workstation/) (200+ forensic tools) via `cast install teamdfir/sift-saltstack`
+5. Verifies all tools and writes `.mcp.json` with the right `WSL_DISTRO` / `WSL_USER` env vars
+
+**Custom names** (if you'd rather use different identifiers):
+```bash
+bash setup.sh --distro MY-SIFT --user analyst
+```
 
 **On Linux (native mode):**
 - Expects SIFT already installed via `cast install teamdfir/sift-saltstack`
@@ -156,7 +161,12 @@ bash setup.sh --docker
 ```
 Builds a Docker container with ~20 core forensic tools. Useful for CI/CD or environments without WSL.
 
-> **First install takes 15-20 minutes** (SIFT downloads 200+ tools). Subsequent runs detect existing installs and complete in seconds.
+> **First install takes 15-20 minutes** (rootfs download + SIFT downloads 200+ tools). Subsequent runs detect existing installs and complete in seconds. The rootfs tarball is cached at `%LOCALAPPDATA%\Temp\reagent-jammy-rootfs.tar.gz`.
+
+**Uninstall** wipes everything cleanly with no leftovers:
+```bash
+wsl --unregister REAGENT-SIFT
+```
 
 ### Step 2: Add Evidence Files
 
@@ -183,13 +193,15 @@ The MCP server connects automatically via `.mcp.json` — no manual server start
 ### Troubleshooting
 
 <details>
-<summary><b>WSL setup asks me to create a user</b></summary>
+<summary><b>Will this touch my existing Ubuntu WSL distro?</b></summary>
 
-This is normal on first run. The script will pause and tell you to run:
-```powershell
-wsl -d Ubuntu-22.04
-```
-Create a username and password, type `exit`, then re-run `bash setup.sh`.
+No. Setup creates a brand-new dedicated distro called `REAGENT-SIFT` via `wsl --import` from a freshly-downloaded Ubuntu 22.04 cloud-image rootfs. Any `Ubuntu`, `Ubuntu-22.04`, `Debian`, etc. distros you already have are completely untouched. To verify after setup: `wsl -l -v` will show `REAGENT-SIFT` alongside your existing distros.
+</details>
+
+<details>
+<summary><b>Rootfs download fails</b></summary>
+
+The script downloads from `https://cloud-images.ubuntu.com/wsl/jammy/current/ubuntu-jammy-wsl-amd64-ubuntu22.04lts.rootfs.tar.gz` (~325 MB). If your network blocks it, download manually and place it at `%LOCALAPPDATA%\Temp\reagent-jammy-rootfs.tar.gz`, then re-run `bash setup.sh` — it'll detect the cached file.
 </details>
 
 <details>
@@ -201,9 +213,20 @@ Some Salt states fail harmlessly (GUI packages, desktop tools not needed for hea
 <details>
 <summary><b>sift-forensics MCP failed to connect</b></summary>
 
-1. Check that WSL is running: `wsl -d Ubuntu-22.04 -- echo ok`
-2. Verify tools exist: `wsl -d Ubuntu-22.04 -- which vol fls yara`
-3. For Docker mode: make sure Docker Desktop is running
+1. Check that the distro is alive: `wsl -d REAGENT-SIFT -- echo ok`
+2. Verify tools exist: `wsl -d REAGENT-SIFT -- which vol fls yara`
+3. Confirm `.mcp.json` has `"WSL_DISTRO": "REAGENT-SIFT"` and `"WSL_USER": "reagent"`
+4. For Docker mode: make sure Docker Desktop is running
+</details>
+
+<details>
+<summary><b>Start over from scratch</b></summary>
+
+```bash
+wsl --unregister REAGENT-SIFT
+rm -f "$LOCALAPPDATA/Temp/reagent-jammy-rootfs.tar.gz"   # optional, forces re-download
+bash setup.sh
+```
 </details>
 
 <details>

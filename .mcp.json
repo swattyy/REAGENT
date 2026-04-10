@@ -1,17 +1,15 @@
 {
   "mcpServers": {
     "sift-forensics": {
-      "command": "docker",
-      "args": [
-        "run", "--rm", "-i",
-        "-v", "./test_data:/evidence:ro",
-        "-v", "./cases:/cases",
-        "-v", "./logs:/app/logs",
-        "-v", "./live:/app/live",
-        "-e", "VOL_PATH=/usr/local/bin/vol",
-        "-e", "SIFT_WSL_EXEC=false",
-        "reagent-sift"
-      ]
+      "command": "python",
+      "args": ["mcp_server/server.py"],
+      "env": {
+        "SIFT_WSL_EXEC": "true",
+        "WSL_DISTRO": "REAGENT-SIFT",
+        "WSL_USER": "reagent",
+        "VOL_PATH": "/usr/local/bin/vol",
+        "AUDIT_LOG_DIR": "./logs"
+      }
     }
   }
 }

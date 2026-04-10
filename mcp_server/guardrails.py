@@ -408,11 +408,17 @@ async def safe_exec(
 
     # Step 4: Build command list (NO shell=True, EVER)
     if wsl_exec:
-        # Use env -i to get a clean environment inside WSL, avoiding
+        # Use env to get a clean environment inside WSL, avoiding
         # Windows PATH pollution (spaces/parens in paths break bash).
         # Set a minimal PATH that includes where SIFT tools live.
-        distro = os.environ.get("WSL_DISTRO", "Ubuntu-22.04")
-        clean_path = "/opt/zeek/bin:/home/swatyy/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+        # Distro and user are configurable via env vars (set by setup.sh
+        # in .mcp.json) so a custom --distro / --user pair works end-to-end.
+        distro = os.environ.get("WSL_DISTRO", "REAGENT-SIFT")
+        wsl_user = os.environ.get("WSL_USER", "reagent")
+        clean_path = (
+            f"/opt/zeek/bin:/home/{wsl_user}/.local/bin:"
+            "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+        )
         cmd_list = [
             "wsl", "-d", distro, "--",
             "env", f"PATH={clean_path}", binary,
@@ -477,7 +483,8 @@ async def safe_exec(
         duration_ms = (time.monotonic() - start_time) * 1000
         error_msg = f"Binary not found: {binary}"
         if wsl_exec:
-            error_msg += " (via WSL2 — is Ubuntu-22.04 installed and SIFT set up?)"
+            _distro = os.environ.get("WSL_DISTRO", "REAGENT-SIFT")
+            error_msg += f" (via WSL2 — is the '{_distro}' distro installed and SIFT set up? Run: bash setup.sh)"
         audit.log_tool_call(
             command=command,
             args=safe_args,
