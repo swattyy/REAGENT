@@ -81,15 +81,18 @@ apt-get install -y --no-install-recommends \
     yara \
     binutils \
     ssdeep \
-    libimage-exiftool-perl \
-    ewf-tools
+    libimage-exiftool-perl
 
-# Plaso + bulk_extractor (Gift PPA — pre-built debs)
+# Plaso + bulk_extractor + EWF tools (Gift PPA — pre-built debs)
+# NOTE: gift PPA's `libewf` conflicts with Ubuntu's `libewf2`, which would
+# silently uninstall Ubuntu's `ewf-tools`. Use gift's `libewf-tools` instead
+# (provides the same ewfinfo/ewfacquire/ewfverify/ewfexport binaries).
 add-apt-repository -y ppa:gift/stable
 apt-get update
 apt-get install -y --no-install-recommends \
     python3-plaso plaso-tools \
-    bulk-extractor
+    bulk-extractor \
+    libewf-tools
 
 # Volatility 3 (isolated pip venv — MCP requires it)
 python3 -m venv /opt/volatility3
