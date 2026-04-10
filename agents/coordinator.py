@@ -46,20 +46,23 @@ async def run_tool(tool_name: str, evidence_path: str, args: dict) -> dict:
     """
     if tool_name == "volatility_run":
         exec_args = ["-q", "-f", evidence_path]
-        fmt = args.get("output_format", "json")
+        # The extractors below (psscan, netscan, malfind, etc.) parse vol's
+        # default text output, which is tab-separated when piped. Only switch
+        # away from that default when a caller explicitly asks for json/csv.
+        fmt = args.get("output_format", "text")
         if fmt in ("json", "csv"):
             exec_args += ["-r", fmt]
         exec_args.append(args["plugin"])
         if args.get("pid"):
             exec_args += ["--pid", str(args["pid"])]
-        return await safe_exec("vol", exec_args, timeout=600, evidence_files=[evidence_path], wsl_exec=False)
+        return await safe_exec("vol", exec_args, timeout=600, evidence_files=[evidence_path])
 
     elif tool_name == "disk_partitions":
-        return await safe_exec("mmls", [evidence_path], evidence_files=[evidence_path], wsl_exec=False)
+        return await safe_exec("mmls", [evidence_path], evidence_files=[evidence_path])
 
     elif tool_name == "disk_filesystem_info":
         offset = str(args.get("offset", 0))
-        return await safe_exec("fsstat", ["-o", offset, evidence_path], evidence_files=[evidence_path], wsl_exec=False)
+        return await safe_exec("fsstat", ["-o", offset, evidence_path], evidence_files=[evidence_path])
 
     elif tool_name == "disk_list_files":
         offset = str(args.get("offset", 0))
@@ -69,21 +72,21 @@ async def run_tool(tool_name: str, evidence_path: str, args: dict) -> dict:
         if args.get("deleted_only"):
             exec_args.append("-d")
         exec_args.append(evidence_path)
-        return await safe_exec("fls", exec_args, evidence_files=[evidence_path], wsl_exec=False)
+        return await safe_exec("fls", exec_args, evidence_files=[evidence_path])
 
     elif tool_name == "disk_create_bodyfile":
         offset = str(args.get("offset", 0))
         mount = args.get("mount_point", "/")
-        return await safe_exec("fls", ["-o", offset, "-r", "-m", mount, evidence_path], evidence_files=[evidence_path], timeout=600, wsl_exec=False)
+        return await safe_exec("fls", ["-o", offset, "-r", "-m", mount, evidence_path], evidence_files=[evidence_path], timeout=600)
 
     elif tool_name == "network_pcap_info":
-        return await safe_exec("capinfos", [evidence_path], evidence_files=[evidence_path], wsl_exec=False)
+        return await safe_exec("capinfos", [evidence_path], evidence_files=[evidence_path])
 
     elif tool_name == "network_analyze_pcap":
         exec_args = ["-r", evidence_path]
         if args.get("json_output"):
             exec_args.append("LogAscii::use_json=T")
-        return await safe_exec("zeek", exec_args, evidence_files=[evidence_path], timeout=600, wsl_exec=False)
+        return await safe_exec("zeek", exec_args, evidence_files=[evidence_path], timeout=600)
 
     elif tool_name == "network_tshark_filter":
         exec_args = ["-r", evidence_path, "-2", "-R", args["display_filter"], "-c", "1000"]
@@ -91,7 +94,7 @@ async def run_tool(tool_name: str, evidence_path: str, args: dict) -> dict:
             exec_args += ["-T", "fields"]
             for f in args["fields"].split(","):
                 exec_args += ["-e", f.strip()]
-        return await safe_exec("tshark", exec_args, evidence_files=[evidence_path], wsl_exec=False)
+        return await safe_exec("tshark", exec_args, evidence_files=[evidence_path])
 
     elif tool_name == "network_dns_queries":
         exec_args = [
@@ -99,7 +102,7 @@ async def run_tool(tool_name: str, evidence_path: str, args: dict) -> dict:
             "-T", "fields", "-e", "ip.src", "-e", "dns.qry.name", "-e", "dns.qry.type",
             "-E", "header=y", "-E", "separator=\t", "-c", str(args.get("max_results", 2000)),
         ]
-        return await safe_exec("tshark", exec_args, evidence_files=[evidence_path], wsl_exec=False)
+        return await safe_exec("tshark", exec_args, evidence_files=[evidence_path])
 
     elif tool_name == "network_http_hosts":
         exec_args = [
@@ -109,21 +112,21 @@ async def run_tool(tool_name: str, evidence_path: str, args: dict) -> dict:
             "-e", "http.request.uri", "-e", "http.user_agent",
             "-E", "header=y", "-E", "separator=\t", "-c", str(args.get("max_results", 2000)),
         ]
-        return await safe_exec("tshark", exec_args, evidence_files=[evidence_path], wsl_exec=False)
+        return await safe_exec("tshark", exec_args, evidence_files=[evidence_path])
 
     elif tool_name == "network_connections_summary":
         exec_args = ["-r", evidence_path, "-q", "-z", "conv,ip"]
-        return await safe_exec("tshark", exec_args, evidence_files=[evidence_path], timeout=300, wsl_exec=False)
+        return await safe_exec("tshark", exec_args, evidence_files=[evidence_path], timeout=300)
 
     elif tool_name == "timeline_info":
-        return await safe_exec("pinfo.py", [evidence_path], evidence_files=[evidence_path], wsl_exec=False)
+        return await safe_exec("pinfo.py", [evidence_path], evidence_files=[evidence_path])
 
     elif tool_name == "timeline_filter":
         exec_args = ["-o", args.get("output_format", "json_line")]
         exec_args.append(evidence_path)
         if args.get("date_filter"):
             exec_args.append(args["date_filter"])
-        return await safe_exec("psort.py", exec_args, evidence_files=[evidence_path], timeout=600, wsl_exec=False)
+        return await safe_exec("psort.py", exec_args, evidence_files=[evidence_path], timeout=600)
 
     elif tool_name == "search_evidence_strings":
         # Tier 3 fallback — run strings search via safe_exec
@@ -135,7 +138,7 @@ async def run_tool(tool_name: str, evidence_path: str, args: dict) -> dict:
         else:
             grep_args.append("-F")
         grep_args += ["-m", "100", pattern, evidence_path]
-        return await safe_exec("grep", grep_args, timeout=300, evidence_files=[evidence_path], wsl_exec=False)
+        return await safe_exec("grep", grep_args, timeout=300, evidence_files=[evidence_path])
 
     else:
         raise ValueError(f"Unknown tool: {tool_name}")
