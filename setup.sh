@@ -3,13 +3,21 @@
 # ║  REAGENT — One-Command Setup                                    ║
 # ║  Autonomous DFIR Investigation Agent for SANS FIND EVIL! 2026   ║
 # ║                                                                  ║
-# ║  Usage: bash setup.sh              # Auto-detect best method     ║
-# ║         bash setup.sh --wsl        # Force WSL + SIFT install   ║
-# ║         bash setup.sh --docker     # Force Docker install        ║
+# ║  Usage: bash setup.sh                       # Auto-detect       ║
+# ║         bash setup.sh --wsl                 # Force WSL + SIFT  ║
+# ║         bash setup.sh --docker              # Force Docker      ║
+# ║         bash setup.sh --distro NAME         # Custom distro name║
+# ║         bash setup.sh --user NAME           # Custom WSL user   ║
+# ║                                                                  ║
+# ║  WSL mode creates a DEDICATED distro (default: REAGENT-SIFT)    ║
+# ║  via 'wsl --import' from a downloaded Ubuntu 22.04 rootfs.      ║
+# ║  Your other WSL distros are NEVER touched.                      ║
 # ╚══════════════════════════════════════════════════════════════════╝
 set -uo pipefail
 
-WSL_DISTRO="Ubuntu-22.04"
+WSL_DISTRO="${WSL_DISTRO:-REAGENT-SIFT}"
+WSL_USER="${WSL_USER:-reagent}"
+ROOTFS_URL="https://cloud-images.ubuntu.com/wsl/jammy/current/ubuntu-jammy-wsl-amd64-ubuntu22.04lts.rootfs.tar.gz"
 CAST_VERSION="v1.0.13"
 CAST_URL="https://github.com/ekristen/cast/releases/download/${CAST_VERSION}/cast-${CAST_VERSION}-linux-amd64.deb"
 IMAGE_NAME="reagent-sift"
@@ -17,10 +25,18 @@ BUILD_LOG="build.log"
 FORCE_WSL=false
 FORCE_DOCKER=false
 
-for arg in "$@"; do
-    case "$arg" in
-        --wsl)    FORCE_WSL=true ;;
-        --docker) FORCE_DOCKER=true ;;
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --wsl)        FORCE_WSL=true; shift ;;
+        --docker)     FORCE_DOCKER=true; shift ;;
+        --distro)     WSL_DISTRO="$2"; shift 2 ;;
+        --distro=*)   WSL_DISTRO="${1#--distro=}"; shift ;;
+        --user)       WSL_USER="$2"; shift 2 ;;
+        --user=*)     WSL_USER="${1#--user=}"; shift ;;
+        -h|--help)
+            sed -n '2,15p' "$0" | sed 's/^# //; s/^#//'
+            exit 0 ;;
+        *) shift ;;
     esac
 done
 
@@ -89,58 +105,106 @@ info "Install method: $METHOD"
 # ═══════════════════════════════════════════════════════════════════════════
 if [[ "$METHOD" == "wsl" ]]; then
 
-    # ── Step 1: Check if Ubuntu-22.04 WSL distro exists ────────────────
-    step "1/5" "Checking WSL distro: $WSL_DISTRO"
+    # ── Step 1: Create dedicated WSL distro via wsl --import ───────────
+    step "1/5" "Provisioning WSL distro: $WSL_DISTRO"
 
     DISTRO_EXISTS=false
-    if wsl -d "$WSL_DISTRO" -- echo "ok" >/dev/null 2>&1; then
+    if wsl -d "$WSL_DISTRO" -u root -- echo "ok" >/dev/null 2>&1; then
         DISTRO_EXISTS=true
-        ok "$WSL_DISTRO is installed"
+        ok "$WSL_DISTRO already exists — reusing it"
     fi
 
     if [[ "$DISTRO_EXISTS" == "false" ]]; then
-        info "Installing $WSL_DISTRO..."
-        wsl --install "$WSL_DISTRO" --no-launch 2>&1 | tr -d '\0' | grep -i "success\|install\|error" || true
+        info "Creating dedicated distro '$WSL_DISTRO' (your other WSL distros are untouched)"
 
-        # Check if it installed
-        if wsl -d "$WSL_DISTRO" -u root -- echo "ok" >/dev/null 2>&1; then
-            ok "$WSL_DISTRO installed"
+        # Resolve install paths in Windows format (wsl --import needs them)
+        if [[ -z "${USERPROFILE:-}" ]]; then
+            die "USERPROFILE is not set — are you running from Git Bash on Windows?"
+        fi
+        WSL_BASE_WIN="${USERPROFILE}\\AppData\\Local\\WSL"
+        INSTALL_DIR_WIN="${WSL_BASE_WIN}\\${WSL_DISTRO}"
+        ROOTFS_TMP_WIN="${USERPROFILE}\\AppData\\Local\\Temp\\reagent-jammy-rootfs.tar.gz"
+
+        # Unix-style equivalents for bash file ops (cygpath if available)
+        if command -v cygpath >/dev/null 2>&1; then
+            INSTALL_DIR_UNIX="$(cygpath -u "$INSTALL_DIR_WIN")"
+            ROOTFS_TMP_UNIX="$(cygpath -u "$ROOTFS_TMP_WIN")"
         else
-            echo
-            info "╔════════════════════════════════════════════════════════════╗"
-            info "║  WSL needs initial user setup. Run this in PowerShell:    ║"
-            info "║                                                            ║"
-            info "║    wsl -d $WSL_DISTRO                              ║"
-            info "║                                                            ║"
-            info "║  Create a username (recommended: swatyy) and password.     ║"
-            info "║  Then type 'exit' and re-run: bash setup.sh                ║"
-            info "╚════════════════════════════════════════════════════════════╝"
-            echo
-            exit 0
+            INSTALL_DIR_UNIX="$HOME/AppData/Local/WSL/$WSL_DISTRO"
+            ROOTFS_TMP_UNIX="$HOME/AppData/Local/Temp/reagent-jammy-rootfs.tar.gz"
+        fi
+
+        mkdir -p "$INSTALL_DIR_UNIX" "$(dirname "$ROOTFS_TMP_UNIX")"
+
+        # Download rootfs (cached if previously downloaded successfully)
+        ROOTFS_MIN_SIZE=200000000   # 200 MB sanity floor
+        CACHED_SIZE=0
+        if [[ -f "$ROOTFS_TMP_UNIX" ]]; then
+            CACHED_SIZE=$(stat -c%s "$ROOTFS_TMP_UNIX" 2>/dev/null || echo 0)
+        fi
+
+        if [[ $CACHED_SIZE -lt $ROOTFS_MIN_SIZE ]]; then
+            info "Downloading Ubuntu 22.04 WSL rootfs (~325 MB)..."
+            if ! command -v curl >/dev/null 2>&1; then
+                die "curl not found. Install curl, or download manually:
+    URL:  $ROOTFS_URL
+    Save: $ROOTFS_TMP_WIN
+  Then re-run: bash setup.sh"
+            fi
+            if ! curl -fL --progress-bar -o "$ROOTFS_TMP_UNIX" "$ROOTFS_URL"; then
+                die "Failed to download rootfs from $ROOTFS_URL"
+            fi
+            DOWNLOADED_SIZE=$(stat -c%s "$ROOTFS_TMP_UNIX" 2>/dev/null || echo 0)
+            if [[ $DOWNLOADED_SIZE -lt $ROOTFS_MIN_SIZE ]]; then
+                rm -f "$ROOTFS_TMP_UNIX"
+                die "Downloaded rootfs is too small ($DOWNLOADED_SIZE bytes) — likely corrupted. Re-run setup."
+            fi
+            ok "Rootfs downloaded ($(du -h "$ROOTFS_TMP_UNIX" 2>/dev/null | cut -f1))"
+        else
+            ok "Using cached rootfs ($(du -h "$ROOTFS_TMP_UNIX" 2>/dev/null | cut -f1))"
+        fi
+
+        # Import as new distro (WSL2)
+        info "Importing $WSL_DISTRO into WSL2..."
+        if ! MSYS_NO_PATHCONV=1 wsl --import "$WSL_DISTRO" "$INSTALL_DIR_WIN" "$ROOTFS_TMP_WIN" --version 2 2>&1 | tr -d '\0'; then
+            die "wsl --import failed. Try: wsl --unregister $WSL_DISTRO ; bash setup.sh"
+        fi
+
+        if wsl -d "$WSL_DISTRO" -u root -- echo "ok" >/dev/null 2>&1; then
+            ok "$WSL_DISTRO created and bootable"
+        else
+            die "$WSL_DISTRO imported but won't boot. Try: wsl --unregister $WSL_DISTRO"
         fi
     fi
 
-    # ── Step 2: Check if user exists ───────────────────────────────────
-    step "2/5" "Checking WSL user"
+    # ── Step 2: Create the WSL user non-interactively ──────────────────
+    step "2/5" "Configuring WSL user: $WSL_USER"
 
-    WSL_USER=""
-    # Try to find the first non-root user (UID >= 1000)
-    WSL_USER=$(wsl -d "$WSL_DISTRO" -u root -- bash -c 'getent passwd 1000 2>/dev/null | cut -d: -f1' 2>/dev/null || true)
+    if wsl -d "$WSL_DISTRO" -u root -- id "$WSL_USER" >/dev/null 2>&1; then
+        ok "User '$WSL_USER' already exists"
+    else
+        info "Creating user '$WSL_USER' (passwordless sudo, default user)..."
+        if ! wsl -d "$WSL_DISTRO" -u root -- bash -c "
+            set -e
+            useradd -m -s /bin/bash $WSL_USER
+            passwd -d $WSL_USER >/dev/null 2>&1 || true
+            usermod -aG sudo $WSL_USER 2>/dev/null || true
+            echo '$WSL_USER ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/$WSL_USER
+            chmod 440 /etc/sudoers.d/$WSL_USER
+            printf '[user]\ndefault=$WSL_USER\n' > /etc/wsl.conf
+        " 2>&1 | tr -d '\0'; then
+            die "Failed to create user '$WSL_USER' inside $WSL_DISTRO"
+        fi
 
-    if [[ -z "$WSL_USER" ]]; then
-        echo
-        info "╔════════════════════════════════════════════════════════════╗"
-        info "║  No user found in $WSL_DISTRO.                     ║"
-        info "║  Run this in PowerShell to create one:                     ║"
-        info "║                                                            ║"
-        info "║    wsl -d $WSL_DISTRO                              ║"
-        info "║                                                            ║"
-        info "║  Create a username and password, type 'exit', then re-run. ║"
-        info "╚════════════════════════════════════════════════════════════╝"
-        echo
-        exit 0
+        # Apply default-user change by terminating the distro
+        wsl --terminate "$WSL_DISTRO" >/dev/null 2>&1 || true
+
+        if wsl -d "$WSL_DISTRO" -- whoami 2>/dev/null | tr -d '\r\n\0' | grep -qx "$WSL_USER"; then
+            ok "User '$WSL_USER' configured (default user, passwordless sudo)"
+        else
+            warn "User created but default-user wsl.conf may not be active yet — continuing"
+        fi
     fi
-    ok "WSL user: $WSL_USER"
 
     # ── Step 3: Check if SIFT is already installed ─────────────────────
     step "3/5" "Checking SIFT Workstation"
@@ -159,19 +223,29 @@ if [[ "$METHOD" == "wsl" ]]; then
     fi
 
     if [[ "$SIFT_INSTALLED" == "false" ]]; then
+        # Bootstrap apt + curl in case the rootfs is bare (cloud-image is, mostly)
+        info "Bootstrapping apt + curl in $WSL_DISTRO..."
+        wsl -d "$WSL_DISTRO" -u root -- bash -c "
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -q >/dev/null 2>&1 || true
+            apt-get install -y -q curl ca-certificates sudo >/dev/null 2>&1 || true
+        " 2>&1 | tr -d '\0' >/dev/null || true
+
         # Install cast if needed
         if ! wsl -d "$WSL_DISTRO" -u root -- bash -c 'command -v cast' >/dev/null 2>&1; then
             info "Installing cast package manager..."
             wsl -d "$WSL_DISTRO" -u root -- bash -c "
-                curl -sL '$CAST_URL' -o /tmp/cast.deb && \
-                dpkg -i /tmp/cast.deb && \
-                rm /tmp/cast.deb
-            " 2>&1 | grep -v "^$" || true
+                set -e
+                export DEBIAN_FRONTEND=noninteractive
+                curl -fsSL '$CAST_URL' -o /tmp/cast.deb
+                apt-get install -y -q /tmp/cast.deb >/dev/null 2>&1 || dpkg -i /tmp/cast.deb || apt-get install -y -f
+                rm -f /tmp/cast.deb
+            " 2>&1 | tr -d '\0' | grep -v "^$" || true
 
             if wsl -d "$WSL_DISTRO" -u root -- bash -c 'command -v cast' >/dev/null 2>&1; then
                 ok "cast installed"
             else
-                die "Failed to install cast. Check network connection."
+                die "Failed to install cast. Check network connection and try again."
             fi
         else
             ok "cast already installed"
@@ -288,8 +362,8 @@ if [[ "$METHOD" == "wsl" ]]; then
     mkdir -p test_data cases logs live
     ok "Directories: test_data/ cases/ logs/ live/"
 
-    # Update .mcp.json for WSL mode
-    cat > .mcp.json << 'MCPEOF'
+    # Update .mcp.json for WSL mode (interpolates current $WSL_DISTRO and $WSL_USER)
+    cat > .mcp.json << MCPEOF
 {
   "mcpServers": {
     "sift-forensics": {
@@ -297,7 +371,8 @@ if [[ "$METHOD" == "wsl" ]]; then
       "args": ["mcp_server/server.py"],
       "env": {
         "SIFT_WSL_EXEC": "true",
-        "WSL_DISTRO": "Ubuntu-22.04",
+        "WSL_DISTRO": "${WSL_DISTRO}",
+        "WSL_USER": "${WSL_USER}",
         "VOL_PATH": "/usr/local/bin/vol",
         "AUDIT_LOG_DIR": "./logs"
       }
@@ -305,7 +380,7 @@ if [[ "$METHOD" == "wsl" ]]; then
   }
 }
 MCPEOF
-    ok "MCP server configured for WSL mode"
+    ok "MCP server configured for WSL mode (distro=$WSL_DISTRO, user=$WSL_USER)"
 
     # Install local Python deps
     if [[ -n "${PY_CMD:-}" ]]; then
@@ -329,21 +404,23 @@ MCPEOF
     echo
     echo "  ╔══════════════════════════════════════════════════════════════╗"
     echo "  ║                    Setup Complete!                           ║"
-    echo "  ╠══════════════════════════════════════════════════════════════╣"
-    echo "  ║                                                              ║"
-    echo "  ║  Mode: WSL ($WSL_DISTRO + SIFT Workstation)          ║"
-    echo "  ║                                                              ║"
-    echo "  ║  Quick start:                                                ║"
-    echo "  ║    1. Put evidence in test_data/                             ║"
-    echo "  ║    2. Open this folder in VS Code with Claude Code           ║"
-    echo "  ║    3. Tell Claude: 'Investigate test_data/memory.vmem'       ║"
-    echo "  ║                                                              ║"
-    echo "  ║  Options:                                                    ║"
-    echo "  ║    Docker mode:    bash setup.sh --docker                    ║"
-    echo "  ║    Run tests:      python -m pytest tests/ -v                ║"
-    echo "  ║    Dashboard:      cd dashboard && npm run dev               ║"
-    echo "  ║                                                              ║"
     echo "  ╚══════════════════════════════════════════════════════════════╝"
+    echo
+    echo "    Distro:  $WSL_DISTRO  (dedicated — no other distros touched)"
+    echo "    User:    $WSL_USER"
+    echo
+    echo "    Quick start:"
+    echo "      1. Put evidence in test_data/"
+    echo "      2. Open this folder in VS Code with Claude Code"
+    echo "      3. Tell Claude: 'Investigate test_data/memory.vmem'"
+    echo
+    echo "    Options:"
+    echo "      Docker mode:   bash setup.sh --docker"
+    echo "      Run tests:     python -m pytest tests/ -v"
+    echo "      Dashboard:     cd dashboard && npm run dev"
+    echo
+    echo "    Uninstall:"
+    echo "      wsl --unregister $WSL_DISTRO"
     echo
     exit 0
 fi
