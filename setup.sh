@@ -100,6 +100,13 @@ python3 -m venv /opt/volatility3
 ln -sf /opt/volatility3/bin/vol /usr/local/bin/vol
 ln -sf /opt/volatility3/bin/volshell /usr/local/bin/volshell
 
+# Make Volatility's symbol cache writable by non-root users.
+# vol downloads kernel PDB symbols on first use of an unfamiliar Windows build,
+# and writes them under symbols/windows/. Without this, the MCP server (which
+# runs as the WSL user, not root) fails with "Cannot write necessary symbol file".
+chmod -R go+w /opt/volatility3/lib/python*/site-packages/volatility3/symbols/ \
+              /opt/volatility3/lib/python*/site-packages/volatility3/framework/symbols/
+
 # ── Tier 2 (soft fail): third-party / network-dependent ──────────────────
 set +e
 
@@ -260,7 +267,13 @@ if [[ "$METHOD" == "wsl" ]]; then
             usermod -aG sudo $WSL_USER 2>/dev/null || true
             echo '$WSL_USER ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/$WSL_USER
             chmod 440 /etc/sudoers.d/$WSL_USER
-            printf '[user]\ndefault=$WSL_USER\n' > /etc/wsl.conf
+            # [boot] systemd=true is REQUIRED — without it, NSS routes hostname
+            # lookups through nss-resolve, which expects systemd-resolved on a
+            # Unix socket that doesn't exist, and apt/curl/getent hang forever.
+            # nslookup works (it skips NSS) which makes this look like a DNS
+            # bug; it isn't. The cloud-image rootfs ships with 'resolve' in
+            # /etc/nsswitch.conf and assumes systemd is up.
+            printf '[boot]\nsystemd=true\n\n[user]\ndefault=$WSL_USER\n' > /etc/wsl.conf
         " 2>&1 | tr -d '\0'; then
             die "Failed to create user '$WSL_USER' inside $WSL_DISTRO"
         fi
