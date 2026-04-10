@@ -1,107 +1,120 @@
-# Reagent — Full SIFT Workstation + MCP Server
-# Installs the complete SANS SIFT forensic toolkit via sift-saltstack,
-# then layers the Reagent MCP server on top.
+# Reagent — Direct-Install DFIR Toolkit + MCP Server
+# No Salt. No bloat. Just the tools we use.
 #
 # Build:  docker build -t reagent-sift .
 # Run:    docker run --rm -i -v ./test_data:/evidence:ro reagent-sift
 #
-# First build takes 15-20 min and produces a ~8-10GB image.
-# Subsequent builds use Docker layer cache.
+# First build: ~5-8 min.  Rebuilds with cache: ~30s.
 
-FROM ubuntu:22.04
+FROM ubuntu:22.04 AS base
 
 ENV DEBIAN_FRONTEND=noninteractive
 ENV LANG=en_US.UTF-8
 ENV PYTHONDONTWRITEBYTECODE=1
 
-# ── Stage 1: Install SaltStack + Pre-add SIFT PPAs ──────────────────────────
-# The sift-saltstack salt states try to add PPAs using a dead SKS keyserver
-# (p80.pool.sks-keyservers.net). Pre-adding PPAs with add-apt-repository
-# (which uses Ubuntu's keyserver) bypasses this and prevents cascading
-# package install failures.
+# ── 1. System packages + forensic tools (direct apt) ──────────────────────
+# These are the exact tools our MCP server's ALLOWED_COMMANDS uses.
+# No Salt, no PPAs for packages available in base Ubuntu repos.
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
-        wget gnupg git curl ca-certificates sudo \
-        software-properties-common python3.10-venv \
-        yara tshark binutils && \
-    # Add SaltStack repo (3006 LTS)
-    mkdir -p /etc/apt/keyrings && \
-    wget -qO- "https://packages.broadcom.com/artifactory/api/security/keypair/SaltProjectKey/public" \
-      | gpg --dearmor -o /etc/apt/keyrings/salt-archive-keyring.pgp && \
-    wget -qO- "https://github.com/saltstack/salt-install-guide/releases/latest/download/salt.sources" \
-      | tee /etc/apt/sources.list.d/salt.sources && \
-    printf 'Package: salt-*\nPin: version 3006.*\nPin-Priority: 1001\n' \
-      | tee /etc/apt/preferences.d/salt-pin-1001 && \
-    apt-get update && \
-    apt-get install -y salt-common && \
-    # Pre-add SIFT PPAs (bypasses dead keyserver in salt states)
-    add-apt-repository -y ppa:sift/stable && \
-    add-apt-repository -y ppa:gift/stable && \
-    (add-apt-repository -y ppa:openjdk-r/ppa || true) && \
-    (add-apt-repository -y ppa:dotnet/backports || true) && \
-    apt-get update && \
+        # Build essentials (needed for pip compiles)
+        build-essential python3-dev python3-pip python3-venv \
+        # Core utilities
+        ca-certificates curl wget git file grep coreutils perl \
+        # The Sleuth Kit (fls, icat, istat, mmls, fsstat, etc.)
+        sleuthkit \
+        # Network forensics
+        tshark \
+        # YARA
+        yara \
+        # Strings
+        binutils \
+        # Hashing
+        ssdeep hashdeep \
+        # File carving
+        foremost \
+        # EWF (Expert Witness Format) tools
+        ewf-tools \
+        # Metadata
+        libimage-exiftool-perl \
+        # Misc
+        libmagic1 unzip && \
     apt-get clean && rm -rf /var/lib/apt/lists/*
 
-# ── Stage 2: Clone sift-saltstack ───────────────────────────────────────────
-RUN git clone --depth 1 https://github.com/teamdfir/sift-saltstack.git /srv/sift-saltstack
+# ── 2. Plaso (log2timeline) via Gift PPA ──────────────────────────────────
+# Plaso has heavy C deps (libyal). The Gift PPA provides pre-built debs
+# which is far easier than pip compilation.
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends software-properties-common gnupg && \
+    add-apt-repository -y ppa:gift/stable && \
+    add-apt-repository -y ppa:sift/stable && \
+    apt-get update && \
+    apt-get install -y --no-install-recommends \
+        python3-plaso plaso-tools \
+        bulk-extractor && \
+    # Reinstall ewf-tools — the SIFT PPA's libewf removes the base version
+    apt-get install -y --no-install-recommends ewf-tools || true && \
+    apt-get clean && rm -rf /var/lib/apt/lists/*
 
-# ── Stage 3: Run salt states in groups for better reliability ────────────────
-# Running sift.server all at once works but gives no visibility into failures.
-# Running in groups lets each stage succeed independently.
+# ── 3. Zeek (network security monitor) ────────────────────────────────────
+RUN echo 'deb http://download.opensuse.org/repositories/security:/zeek/xUbuntu_22.04/ /' \
+        > /etc/apt/sources.list.d/zeek.list && \
+    curl -fsSL 'https://download.opensuse.org/repositories/security:zeek/xUbuntu_22.04/Release.key' \
+        | gpg --dearmor -o /etc/apt/trusted.gpg.d/zeek.gpg && \
+    apt-get update && \
+    apt-get install -y --no-install-recommends zeek && \
+    ln -sf /opt/zeek/bin/zeek /usr/local/bin/zeek && \
+    apt-get clean && rm -rf /var/lib/apt/lists/*
 
-# 3a. Repos (most will succeed since we pre-added PPAs above)
-RUN salt-call --local -l warning \
-    --file-root /srv/sift-saltstack \
-    --state-output=mixed \
-    state.sls sift.repos \
-    pillar="{sift_user: root}" || true
-
-# 3b. Core apt packages (~160 forensic tools)
-RUN salt-call --local -l warning \
-    --file-root /srv/sift-saltstack \
-    --state-output=mixed \
-    state.sls sift.packages \
-    pillar="{sift_user: root}" || true
-
-# 3c. Python3 packages (pip tools in venvs: analyzemft, plaso, mvt, etc.)
-RUN salt-call --local -l warning \
-    --file-root /srv/sift-saltstack \
-    --state-output=mixed \
-    state.sls sift.python3-packages \
-    pillar="{sift_user: root}" || true
-
-# 3d. Scripts (RegRipper, Zimmerman EZ Tools, ExifTool, etc.)
-RUN salt-call --local -l warning \
-    --file-root /srv/sift-saltstack \
-    --state-output=mixed \
-    state.sls sift.scripts \
-    pillar="{sift_user: root}" || true
-
-# 3e. Volatility 3 — NOT included in sift.server by default (orphaned state)
-RUN salt-call --local -l warning \
-    --file-root /srv/sift-saltstack \
-    --state-output=mixed \
-    state.sls sift.python3-packages.volatility3 \
-    pillar="{sift_user: root}" || true
-
-# ── Stage 4: Link tools salt downloaded but didn't install ────────────────────
-# RegRipper: salt cloned the repo but may not have linked the binary
-RUN if [ -d /srv/sift-saltstack/sift/files/regripper ]; then \
-        mkdir -p /usr/share/regripper && \
-        cp -r /srv/sift-saltstack/sift/files/regripper/* /usr/share/regripper/ && \
-        ln -sf /usr/share/regripper/rip.pl /usr/local/bin/rip.pl && \
-        chmod +x /usr/local/bin/rip.pl; \
-    fi
-
-# ── Stage 5: Ensure Volatility 3 works ──────────────────────────────────────
-# Salt's vol3 state may have created a broken venv. Clean and recreate.
-RUN rm -rf /opt/volatility3 && \
-    python3 -m venv /opt/volatility3 && \
+# ── 4. Volatility 3 ──────────────────────────────────────────────────────
+RUN python3 -m venv /opt/volatility3 && \
     /opt/volatility3/bin/pip install --no-cache-dir volatility3 && \
     ln -sf /opt/volatility3/bin/vol /usr/local/bin/vol && \
     ln -sf /opt/volatility3/bin/volshell /usr/local/bin/volshell
 
-# ── Stage 6: Reagent MCP server ─────────────────────────────────────────────
+# ── 4. Python forensic tools (analyzemft, python-evtx, indxparse) ─────────
+RUN python3 -m venv /opt/forensic-tools && \
+    /opt/forensic-tools/bin/pip install --no-cache-dir wheel && \
+    /opt/forensic-tools/bin/pip install --no-cache-dir analyzemft && \
+    /opt/forensic-tools/bin/pip install --no-cache-dir python-evtx && \
+    # indxparse is installed from git (no PyPI package)
+    /opt/forensic-tools/bin/pip install --no-cache-dir \
+        git+https://github.com/williballenthin/INDXParse.git && \
+    # Symlink all installed scripts
+    for script in /opt/forensic-tools/bin/*; do \
+        name=$(basename "$script"); \
+        case "$name" in activate*|pip*|python*|wheel*|Activate*) continue ;; esac; \
+        [ -f "$script" ] && [ -x "$script" ] && ln -sf "$script" /usr/local/bin/; \
+    done; true
+
+# ── 5. .NET 8 Runtime + Zimmerman Tools ───────────────────────────────────
+RUN wget -q https://packages.microsoft.com/config/ubuntu/22.04/packages-microsoft-prod.deb -O /tmp/ms.deb && \
+    dpkg -i /tmp/ms.deb && \
+    apt-get update && \
+    apt-get install -y --no-install-recommends dotnet-runtime-9.0 && \
+    apt-get clean && rm -rf /var/lib/apt/lists/* /tmp/ms.deb
+
+# Download Zimmerman tools (MFTECmd, EvtxECmd, RECmd)
+RUN mkdir -p /opt/zimmerman && \
+    wget -q "https://download.ericzimmermanstools.com/net9/MFTECmd.zip" -O /tmp/MFTECmd.zip && \
+    unzip -qo /tmp/MFTECmd.zip -d /opt/zimmerman/MFTECmd && \
+    wget -q "https://download.ericzimmermanstools.com/net9/EvtxECmd.zip" -O /tmp/EvtxECmd.zip && \
+    unzip -qo /tmp/EvtxECmd.zip -d /opt/zimmerman/EvtxECmd && \
+    wget -q "https://download.ericzimmermanstools.com/net9/RECmd.zip" -O /tmp/RECmd.zip && \
+    unzip -qo /tmp/RECmd.zip -d /opt/zimmerman/RECmd && \
+    rm -f /tmp/*.zip && \
+    # Create wrapper scripts
+    printf '#!/bin/sh\ndotnet /opt/zimmerman/MFTECmd/MFTECmd.dll "$@"\n' > /usr/local/bin/MFTECmd && \
+    printf '#!/bin/sh\ndotnet /opt/zimmerman/EvtxECmd/EvtxECmd.dll "$@"\n' > /usr/local/bin/EvtxECmd && \
+    printf '#!/bin/sh\ndotnet /opt/zimmerman/RECmd/RECmd.dll "$@"\n' > /usr/local/bin/RECmd && \
+    chmod +x /usr/local/bin/MFTECmd /usr/local/bin/EvtxECmd /usr/local/bin/RECmd
+
+# ── 6. RegRipper ──────────────────────────────────────────────────────────
+RUN git clone --depth 1 https://github.com/keydet89/RegRipper3.0.git /opt/regripper && \
+    ln -sf /opt/regripper/rip.pl /usr/local/bin/rip.pl && \
+    chmod +x /usr/local/bin/rip.pl
+
+# ── 7. Reagent MCP server ────────────────────────────────────────────────
 WORKDIR /app
 
 COPY requirements.txt ./
@@ -114,16 +127,19 @@ COPY core/ ./core/
 # Evidence mount point (read-only at runtime) and output dirs
 RUN mkdir -p /evidence /cases /tmp/sift-output
 
-# ── Stage 7: Cleanup ────────────────────────────────────────────────────────
-RUN apt-get clean && \
-    rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/* \
-           /srv/sift-saltstack/.git \
-           /root/.cache/pip
+# ── 8. Health check script ────────────────────────────────────────────────
+COPY healthcheck.sh /app/healthcheck.sh
+RUN chmod +x /app/healthcheck.sh
+HEALTHCHECK --interval=60s --timeout=10s CMD ["/app/healthcheck.sh"]
 
-# ── Environment ─────────────────────────────────────────────────────────────
+# ── 9. Cleanup ────────────────────────────────────────────────────────────
+RUN apt-get clean && \
+    rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/* /root/.cache/pip
+
+# ── Environment ──────────────────────────────────────────────────────────
 ENV SIFT_WSL_EXEC=false
 ENV AUDIT_LOG_DIR=/app/logs
 ENV VOL_PATH=/usr/local/bin/vol
 
-# MCP server uses stdio transport — Claude Code talks to it directly
+# MCP server uses stdio transport
 CMD ["python3", "mcp_server/server.py"]

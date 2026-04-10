@@ -411,9 +411,10 @@ async def safe_exec(
         # Use env -i to get a clean environment inside WSL, avoiding
         # Windows PATH pollution (spaces/parens in paths break bash).
         # Set a minimal PATH that includes where SIFT tools live.
-        clean_path = "/home/swatyy/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+        distro = os.environ.get("WSL_DISTRO", "Ubuntu-22.04")
+        clean_path = "/opt/zeek/bin:/home/swatyy/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
         cmd_list = [
-            "wsl", "-d", "Ubuntu-22.04", "--",
+            "wsl", "-d", distro, "--",
             "env", f"PATH={clean_path}", binary,
         ] + safe_args
     else:

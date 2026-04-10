@@ -14,7 +14,8 @@ Build autonomous AI agents for incident response on the SANS SIFT Workstation. A
 ## Environment
 - Windows 11, Python 3.14 at `<local-path>`
 - Use `python` not `python3` (Windows)
-- Docker Desktop installed at `C:\Program Files\Docker\Docker\resources\bin\docker.exe`
+- WSL2 with Ubuntu 22.04 (SIFT Workstation installed via cast)
+- Docker Desktop installed (fallback mode) at `C:\Program Files\Docker\Docker\resources\bin\docker.exe`
 
 ## Architecture — Multi-Agent + Custom MCP Server
 ```
@@ -126,7 +127,7 @@ Claude Code can read/write markdown notes here for persistent memory across sess
 - Identity: swatyy everywhere
 - GitHub repos: **private** unless explicitly told otherwise
 - Use `python` not `python3` (Windows)
-- Docker container handles all forensic tool execution
+- WSL (Ubuntu-22.04) handles forensic tool execution (primary), Docker as fallback
 - Evidence is always mounted read-only — never modify evidence files
 - No separate API keys — Claude Code (Max plan) is the only LLM
 

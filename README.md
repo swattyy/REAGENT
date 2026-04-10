@@ -5,7 +5,8 @@
 [![SIFT Tools](https://img.shields.io/badge/SIFT%20tools-200%2B-orange)](https://www.sans.org/tools/sift-workstation/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](https://python.org)
-[![Docker](https://img.shields.io/badge/docker-required-blue)](https://docker.com)
+[![WSL](https://img.shields.io/badge/WSL-recommended-blue)](https://learn.microsoft.com/en-us/windows/wsl/)
+[![Docker](https://img.shields.io/badge/docker-optional-lightgrey)](https://docker.com)
 
 An autonomous digital forensics and incident response (DFIR) agent. Reagent investigates memory dumps, disk images, network captures, and timelines through a custom MCP server that wraps 200+ SIFT Workstation tools with type-safe interfaces, forensic domain knowledge, and architectural security guardrails.
 
@@ -33,11 +34,11 @@ Built for the [SANS FIND EVIL! Hackathon 2026](https://findevil.devpost.com/) by
 
 ## How It Works
 
-Claude Code drives the investigation autonomously. A custom MCP server provides 30 forensic tools backed by the full [SANS SIFT Workstation](https://www.sans.org/tools/sift-workstation/) running in Docker. Every tool response is enriched with domain knowledge (caveats, anomaly indicators, corroboration suggestions) from 17 forensic knowledge bases, so Claude interprets output with the context a senior analyst would have.
+Claude Code drives the investigation autonomously. A custom MCP server provides 30 forensic tools backed by the full [SANS SIFT Workstation](https://www.sans.org/tools/sift-workstation/) (200+ tools via WSL, with Docker as a fallback). Every tool response is enriched with domain knowledge (caveats, anomaly indicators, corroboration suggestions) from 17 forensic knowledge bases, so Claude interprets output with the context a senior analyst would have.
 
 ```
-Examiner                Claude Code              MCP Server            SIFT (Docker)
-   |                        |                        |                      |
+Examiner                Claude Code              MCP Server          SIFT Workstation
+   |                        |                        |                 (WSL or Docker)
    |-- "Investigate this" ->|                        |                      |
    |                        |-- detect evidence ---->|                      |
    |                        |   type & playbook      |                      |
@@ -93,9 +94,9 @@ graph TB
         AU["Audit Log<br/>JSONL + SHA-256"]
     end
 
-    subgraph docker ["Docker (Full SIFT Workstation)"]
-        EV["/evidence/<br/>read-only mount"]
-        TOOLS["200+ forensic tools<br/>via sift-saltstack"]
+    subgraph sift ["SIFT Workstation (WSL or Docker)"]
+        EV["Evidence files<br/>read-only access"]
+        TOOLS["200+ forensic tools<br/>via cast + sift-saltstack"]
     end
 
     FK["17 Forensic Knowledge Bases"]
@@ -104,7 +105,7 @@ graph TB
     CC --> coordinator
     coordinator --> mcp
     mcp --> guardrails
-    guardrails --> docker
+    guardrails --> sift
     FK -.->|enriches every response| mcp
     KB -.->|live IOC correlation| coordinator
 ```
@@ -117,50 +118,47 @@ Everything you need to go from zero to running forensic investigations.
 
 ### Prerequisites
 
-| Requirement | Version | Required | Download |
-|-------------|---------|----------|----------|
-| **Docker Desktop** | Any recent version | Yes | [docker.com/products/docker-desktop](https://www.docker.com/products/docker-desktop/) |
-| **Claude Code** | VS Code extension or CLI | Yes | [claude.ai/claude-code](https://claude.ai/claude-code) |
-| **Git** | Any recent version | Yes | [git-scm.com](https://git-scm.com/downloads) |
-| **Python** | 3.10+ | For tests/reports | [python.org](https://python.org/downloads) |
-| **Node.js** | 18+ | For dashboard only | [nodejs.org](https://nodejs.org/) |
+| Requirement | Required | Download |
+|-------------|----------|----------|
+| **Windows 10/11 with WSL2** | Recommended | Built into Windows ([enable WSL](https://learn.microsoft.com/en-us/windows/wsl/install)) |
+| **Claude Code** | Yes | [claude.ai/claude-code](https://claude.ai/claude-code) (VS Code extension or CLI) |
+| **Git** | Yes | [git-scm.com](https://git-scm.com/downloads) |
+| **Python** | Yes (3.10+) | [python.org](https://python.org/downloads) |
+| **Docker Desktop** | Optional (fallback) | [docker.com](https://www.docker.com/products/docker-desktop/) |
+| **Node.js** | Optional (dashboard) | [nodejs.org](https://nodejs.org/) |
 
-> **Note**: You do NOT need to install any forensic tools locally. Everything runs inside the Docker container.
+> **Note**: You do NOT need to install any forensic tools manually. The setup script installs the full SANS SIFT Workstation automatically.
 
-### Step 1: Clone the Repository
+### Step 1: Clone and Run Setup
 
 ```bash
 git clone https://github.com/swattyy/REAGENT.git
 cd REAGENT
-```
-
-### Step 2: Start Docker Desktop
-
-Make sure Docker Desktop is running before proceeding. On Windows, look for the Docker whale icon in the system tray. On Mac, check the menu bar.
-
-If Docker is installed but not on your PATH (common on Windows with Git Bash), `setup.sh` will find it automatically.
-
-### Step 3: Run Setup
-
-```bash
 bash setup.sh
 ```
 
-This single command handles everything:
+The setup script auto-detects your platform and chooses the best install method:
 
-1. **Finds Docker** — checks PATH, then common Windows install locations
-2. **Builds the SIFT container** — installs the full [SANS SIFT Workstation](https://www.sans.org/tools/sift-workstation/) via [sift-saltstack](https://github.com/teamdfir/sift-saltstack) (~5GB image, 200+ forensic tools)
-3. **Verifies forensic tools** — checks 18 tools across 4 categories:
-   - Core: Sleuth Kit, Volatility 3, YARA, tshark, strings, Python 3
-   - SIFT: Plaso (log2timeline/psort), bulk_extractor, RegRipper, ExifTool, foremost, ssdeep, hashdeep, ewfinfo
-   - Zimmerman EZ Tools: MFTECmd, EvtxECmd, RECmd
-   - MCP server module
-4. **Installs local dependencies** — Python packages (for tests/reports), npm packages (for dashboard)
-5. **Creates directories** — `test_data/`, `cases/`, `logs/`, `live/`
+**On Windows (WSL mode — recommended):**
+1. Checks if Ubuntu 22.04 WSL distro exists → installs it if needed
+2. Detects if a user account exists → prompts you to create one if needed
+3. Checks if SIFT is already installed → skips if found
+4. Installs [cast](https://github.com/ekristen/cast) + full [SIFT Workstation](https://www.sans.org/tools/sift-workstation/) (200+ forensic tools)
+5. Verifies all tools and configures the MCP server
 
-> **First build takes 15-20 minutes** (downloading and installing 200+ tools). Subsequent builds use Docker layer cache and take under a minute.
+**On Linux (native mode):**
+- Expects SIFT already installed via `cast install teamdfir/sift-saltstack`
+- Installs Python dependencies and configures MCP server
 
-### Step 4: Add Evidence Files
+**Docker fallback** (any platform):
+```bash
+bash setup.sh --docker
+```
+Builds a Docker container with ~20 core forensic tools. Useful for CI/CD or environments without WSL.
+
+> **First install takes 15-20 minutes** (SIFT downloads 200+ tools). Subsequent runs detect existing installs and complete in seconds.
+
+### Step 2: Add Evidence Files
 
 Place your evidence files in the `test_data/` directory:
 
@@ -172,11 +170,11 @@ test_data/
   timeline.plaso       # Plaso timelines (.plaso)
 ```
 
-These are mounted **read-only** at `/evidence/` inside the Docker container. Your evidence files are never modified.
+Evidence is always accessed **read-only**. Your evidence files are never modified.
 
 > **Sample case data** is available from SANS: [sansorg.egnyte.com/fl/HhH7crTYT4JK](https://sansorg.egnyte.com/fl/HhH7crTYT4JK)
 
-### Step 5: Open in Claude Code
+### Step 3: Open in Claude Code
 
 Open the `REAGENT` folder in VS Code with the [Claude Code extension](https://marketplace.visualstudio.com/items?itemName=anthropic.claude-code) installed.
 
@@ -185,29 +183,27 @@ The MCP server connects automatically via `.mcp.json` — no manual server start
 ### Troubleshooting
 
 <details>
-<summary><b>Docker not found</b></summary>
+<summary><b>WSL setup asks me to create a user</b></summary>
 
-On Windows, Docker Desktop may not be on your shell PATH. Either:
-- Add `C:\Program Files\Docker\Docker\resources\bin` to your system PATH and restart your terminal
-- Or just run `bash setup.sh` — it checks common install locations automatically
+This is normal on first run. The script will pause and tell you to run:
+```powershell
+wsl -d Ubuntu-22.04
+```
+Create a username and password, type `exit`, then re-run `bash setup.sh`.
+</details>
+
+<details>
+<summary><b>SIFT install has errors</b></summary>
+
+Some Salt states fail harmlessly (GUI packages, desktop tools not needed for headless DFIR). The script continues past these and verifies the tools that matter. Check `sift-install.log` for details.
 </details>
 
 <details>
 <summary><b>sift-forensics MCP failed to connect</b></summary>
 
-1. Make sure Docker Desktop is running
-2. Make sure the image is built: `docker images reagent-sift`
-3. Try a manual test: `docker run --rm reagent-sift python3 --version`
-4. Rebuild if needed: `docker build -t reagent-sift .`
-</details>
-
-<details>
-<summary><b>Build takes too long or fails</b></summary>
-
-The full SIFT install downloads ~5GB of forensic tools. If it fails:
-- Check your internet connection
-- Try `docker build --no-cache -t reagent-sift .` for a clean rebuild
-- Some salt states fail harmlessly in Docker (docker-ce, systemd services, kernel modules) — this is expected
+1. Check that WSL is running: `wsl -d Ubuntu-22.04 -- echo ok`
+2. Verify tools exist: `wsl -d Ubuntu-22.04 -- which vol fls yara`
+3. For Docker mode: make sure Docker Desktop is running
 </details>
 
 <details>
@@ -217,7 +213,7 @@ The full SIFT install downloads ~5GB of forensic tools. If it fails:
 python -m pytest tests/ -v
 ```
 
-All 113 tests should pass. If imports fail, make sure you installed dependencies:
+All 113 tests should pass. If imports fail:
 ```bash
 pip install -r requirements.txt
 ```
@@ -417,7 +413,7 @@ Example for `windows.malfind`:
 
 ## Guardrails
 
-Security is enforced in code, not prompts. Every tool call passes through a validation pipeline before reaching the SIFT container:
+Security is enforced in code, not prompts. Every tool call passes through a validation pipeline before reaching the SIFT Workstation:
 
 ```mermaid
 graph LR
@@ -431,7 +427,7 @@ graph LR
 - **Command allowlist**: Only 38 approved forensic binaries can execute
 - **No shell execution**: All commands use `subprocess` with argument lists, never `shell=True`
 - **Argument validation**: Blocks `&&`, `||`, `;`, `|`, backticks, `$(`, redirects, and path traversal
-- **Path enforcement**: Evidence files must be in allowed directories (read-only Docker mount)
+- **Path enforcement**: Evidence files must be in allowed directories (read-only access)
 - **Audit logging**: Every tool call logged as structured JSONL with timestamps
 - **Evidence integrity**: SHA-256 hash computed before each tool execution to detect tampering
 
@@ -528,9 +524,9 @@ REAGENT/
 ├── tests/                     # 113 tests across 8 files
 ├── logs/                      # Structured JSONL audit logs
 │
-├── Dockerfile                 # Full SIFT Workstation via sift-saltstack
-├── docker-compose.yml         # Container orchestration
-├── setup.sh                   # One-command setup (Docker build + verification)
+├── Dockerfile                 # Docker fallback (core SIFT tools)
+├── healthcheck.sh             # Tool verification script
+├── setup.sh                   # One-command setup (WSL + SIFT, Docker fallback)
 ├── new-case.sh                # Case directory scaffolding
 ├── .mcp.json                  # Claude Code MCP server configuration
 └── requirements.txt           # Python dependencies
