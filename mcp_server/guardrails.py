@@ -205,16 +205,42 @@ def validate_output_path(path: str) -> str:
     return resolved
 
 
+# Process-wide hash cache. Evidence is mounted read-only and a single
+# investigation can invoke ~20 tools against the same 16GB E01 — re-SHA256ing
+# a multi-GB file on every tool call used to take ~5 min per step. We key on
+# (absolute path, size, mtime_ns) so any real change to the file invalidates
+# the cache automatically.
+_HASH_CACHE: dict[tuple[str, int, int], str] = {}
+
+
 def hash_file(filepath: str) -> str | None:
-    """Compute SHA-256 hash of a file for integrity verification."""
+    """Compute SHA-256 hash of a file for integrity verification.
+
+    Cached per (path, size, mtime) for the lifetime of the process so
+    repeated tool calls in one investigation don't re-hash the same
+    multi-GB evidence file.
+    """
+    try:
+        st = os.stat(filepath)
+    except (OSError, FileNotFoundError):
+        return None
+
+    key = (os.path.abspath(filepath), st.st_size, st.st_mtime_ns)
+    cached = _HASH_CACHE.get(key)
+    if cached is not None:
+        return cached
+
     try:
         sha256 = hashlib.sha256()
         with open(filepath, "rb") as f:
-            for chunk in iter(lambda: f.read(8192), b""):
+            for chunk in iter(lambda: f.read(1 << 20), b""):
                 sha256.update(chunk)
-        return sha256.hexdigest()
+        digest = sha256.hexdigest()
     except (OSError, FileNotFoundError):
         return None
+
+    _HASH_CACHE[key] = digest
+    return digest
 
 
 # ---------------------------------------------------------------------------
@@ -369,7 +395,7 @@ async def safe_exec(
     args: list[str],
     timeout: int = 300,
     evidence_files: list[str] | None = None,
-    wsl_exec: bool = True,
+    wsl_exec: bool | None = None,
 ) -> dict:
     """Execute a forensic tool with full architectural guardrails.
 
@@ -385,12 +411,21 @@ async def safe_exec(
         args: List of arguments (validated against injection patterns)
         timeout: Max execution time in seconds (default 300 = 5 min)
         evidence_files: Optional list of evidence file paths to hash before execution
-        wsl_exec: If True, execute via 'wsl' command (Windows -> WSL2 bridge)
+        wsl_exec: If True, execute via 'wsl' command (Windows -> WSL2 bridge).
+            If None (default), resolved from SIFT_WSL_EXEC env var. This lets
+            the Docker image set SIFT_WSL_EXEC=false to run tools directly as
+            native Linux binaries, while the Windows dev environment keeps
+            the WSL2 bridge as the default.
 
     Returns:
         dict with: stdout, stderr, return_code, command, duration_ms, evidence_hashes
     """
     audit = get_audit_logger()
+
+    # Resolve wsl_exec from env if caller didn't pin it. Explicit True/False
+    # from the caller still wins — this only applies to the default path.
+    if wsl_exec is None:
+        wsl_exec = os.environ.get("SIFT_WSL_EXEC", "true").strip().lower() != "false"
 
     # Step 1: Validate command
     binary = validate_command(command)

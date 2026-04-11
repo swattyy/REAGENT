@@ -1,0 +1,14 @@
+# Ensure scripts and config files checked out on Windows keep LF endings.
+# Without this, git autocrlf=true (Windows default) rewrites LF -> CRLF on
+# checkout, which breaks Linux exec of shebang lines inside Docker/WSL.
+# See: bash fails with "no such file or directory" because it tries to
+# run /bin/bash\r instead of /bin/bash.
+
+*.sh       text eol=lf
+*.bash     text eol=lf
+Dockerfile text eol=lf
+*.py       text eol=lf
+*.yml      text eol=lf
+*.yaml     text eol=lf
+*.json     text eol=lf
+Makefile   text eol=lf

@@ -3,6 +3,9 @@ services:
     build: .
     image: reagent-sift
     container_name: reagent-sift
+    # Pinned to amd64 — several upstream repos (MS dotnet, opensuse zeek)
+    # don't ship arm64. On Apple Silicon this runs under Rosetta 2.
+    platform: linux/amd64
     volumes:
       - ./test_data:/evidence:ro
       - ./cases:/cases
@@ -13,5 +16,14 @@ services:
       - VOL_PATH=/usr/local/bin/vol
       - SIFT_WSL_EXEC=false
     read_only: false
+    # FUSE access is required for ewfmount, which exposes E01 evidence as a
+    # raw image so TSK tools (mmls/fls/icat) can read it. Ubuntu's sleuthkit
+    # package is not compiled with libewf support, so ewfmount is the only
+    # way to feed EWF evidence to TSK without a 16GB ewfexport copy.
+    devices:
+      - /dev/fuse
+    cap_add:
+      - SYS_ADMIN
     security_opt:
       - no-new-privileges:true
+      - apparmor:unconfined

@@ -29,6 +29,7 @@ from agents.models import (
 from agents.forensic_knowledge import enrich_tool_response
 from agents.playbooks import PLAYBOOKS
 from core.evidence import detect_evidence_type
+from core.ewf import ensure_raw, is_ewf
 from core.knowledge_base import check_known_iocs, ingest_report, init_db
 from core.self_correct import ToolResult, get_alternative_approach, should_retry
 from mcp_server.guardrails import safe_exec
@@ -39,11 +40,28 @@ COMPLETION_PROMISE = "<promise>TASK_COMPLETE</promise>"
 MAX_RETRIES_PER_STEP = 3
 
 
-async def run_tool(tool_name: str, evidence_path: str, args: dict) -> dict:
+async def run_tool(
+    tool_name: str,
+    evidence_path: str,
+    args: dict,
+    *,
+    hash_path: str | None = None,
+) -> dict:
     """Execute a forensic tool via the guardrails layer.
 
     Maps playbook tool names to actual safe_exec calls.
+
+    Args:
+        evidence_path: Path passed to the tool binary. For E01 disk images,
+            this is typically the ewfmount-exposed raw view (since TSK on
+            Ubuntu isn't built with libewf support).
+        hash_path: Path to hash for integrity/audit. Defaults to
+            evidence_path. For E01 images, the caller should pass the
+            original .E01 file here so we hash the real evidence, not the
+            16GB FUSE view of it.
     """
+    hash_target = hash_path or evidence_path
+
     if tool_name == "volatility_run":
         exec_args = ["-q", "-f", evidence_path]
         # The extractors below (psscan, netscan, malfind, etc.) parse vol's
@@ -55,14 +73,14 @@ async def run_tool(tool_name: str, evidence_path: str, args: dict) -> dict:
         exec_args.append(args["plugin"])
         if args.get("pid"):
             exec_args += ["--pid", str(args["pid"])]
-        return await safe_exec("vol", exec_args, timeout=600, evidence_files=[evidence_path])
+        return await safe_exec("vol", exec_args, timeout=600, evidence_files=[hash_target])
 
     elif tool_name == "disk_partitions":
-        return await safe_exec("mmls", [evidence_path], evidence_files=[evidence_path])
+        return await safe_exec("mmls", [evidence_path], evidence_files=[hash_target])
 
     elif tool_name == "disk_filesystem_info":
         offset = str(args.get("offset", 0))
-        return await safe_exec("fsstat", ["-o", offset, evidence_path], evidence_files=[evidence_path])
+        return await safe_exec("fsstat", ["-o", offset, evidence_path], evidence_files=[hash_target])
 
     elif tool_name == "disk_list_files":
         offset = str(args.get("offset", 0))
@@ -72,21 +90,21 @@ async def run_tool(tool_name: str, evidence_path: str, args: dict) -> dict:
         if args.get("deleted_only"):
             exec_args.append("-d")
         exec_args.append(evidence_path)
-        return await safe_exec("fls", exec_args, evidence_files=[evidence_path])
+        return await safe_exec("fls", exec_args, evidence_files=[hash_target])
 
     elif tool_name == "disk_create_bodyfile":
         offset = str(args.get("offset", 0))
         mount = args.get("mount_point", "/")
-        return await safe_exec("fls", ["-o", offset, "-r", "-m", mount, evidence_path], evidence_files=[evidence_path], timeout=600)
+        return await safe_exec("fls", ["-o", offset, "-r", "-m", mount, evidence_path], evidence_files=[hash_target], timeout=600)
 
     elif tool_name == "network_pcap_info":
-        return await safe_exec("capinfos", [evidence_path], evidence_files=[evidence_path])
+        return await safe_exec("capinfos", [evidence_path], evidence_files=[hash_target])
 
     elif tool_name == "network_analyze_pcap":
         exec_args = ["-r", evidence_path]
         if args.get("json_output"):
             exec_args.append("LogAscii::use_json=T")
-        return await safe_exec("zeek", exec_args, evidence_files=[evidence_path], timeout=600)
+        return await safe_exec("zeek", exec_args, evidence_files=[hash_target], timeout=600)
 
     elif tool_name == "network_tshark_filter":
         exec_args = ["-r", evidence_path, "-2", "-R", args["display_filter"], "-c", "1000"]
@@ -94,7 +112,7 @@ async def run_tool(tool_name: str, evidence_path: str, args: dict) -> dict:
             exec_args += ["-T", "fields"]
             for f in args["fields"].split(","):
                 exec_args += ["-e", f.strip()]
-        return await safe_exec("tshark", exec_args, evidence_files=[evidence_path])
+        return await safe_exec("tshark", exec_args, evidence_files=[hash_target])
 
     elif tool_name == "network_dns_queries":
         exec_args = [
@@ -102,7 +120,7 @@ async def run_tool(tool_name: str, evidence_path: str, args: dict) -> dict:
             "-T", "fields", "-e", "ip.src", "-e", "dns.qry.name", "-e", "dns.qry.type",
             "-E", "header=y", "-E", "separator=\t", "-c", str(args.get("max_results", 2000)),
         ]
-        return await safe_exec("tshark", exec_args, evidence_files=[evidence_path])
+        return await safe_exec("tshark", exec_args, evidence_files=[hash_target])
 
     elif tool_name == "network_http_hosts":
         exec_args = [
@@ -112,21 +130,21 @@ async def run_tool(tool_name: str, evidence_path: str, args: dict) -> dict:
             "-e", "http.request.uri", "-e", "http.user_agent",
             "-E", "header=y", "-E", "separator=\t", "-c", str(args.get("max_results", 2000)),
         ]
-        return await safe_exec("tshark", exec_args, evidence_files=[evidence_path])
+        return await safe_exec("tshark", exec_args, evidence_files=[hash_target])
 
     elif tool_name == "network_connections_summary":
         exec_args = ["-r", evidence_path, "-q", "-z", "conv,ip"]
-        return await safe_exec("tshark", exec_args, evidence_files=[evidence_path], timeout=300)
+        return await safe_exec("tshark", exec_args, evidence_files=[hash_target], timeout=300)
 
     elif tool_name == "timeline_info":
-        return await safe_exec("pinfo.py", [evidence_path], evidence_files=[evidence_path])
+        return await safe_exec("pinfo.py", [evidence_path], evidence_files=[hash_target])
 
     elif tool_name == "timeline_filter":
         exec_args = ["-o", args.get("output_format", "json_line")]
         exec_args.append(evidence_path)
         if args.get("date_filter"):
             exec_args.append(args["date_filter"])
-        return await safe_exec("psort.py", exec_args, evidence_files=[evidence_path], timeout=600)
+        return await safe_exec("psort.py", exec_args, evidence_files=[hash_target], timeout=600)
 
     elif tool_name == "search_evidence_strings":
         # Tier 3 fallback — run strings search via safe_exec
@@ -138,7 +156,7 @@ async def run_tool(tool_name: str, evidence_path: str, args: dict) -> dict:
         else:
             grep_args.append("-F")
         grep_args += ["-m", "100", pattern, evidence_path]
-        return await safe_exec("grep", grep_args, timeout=300, evidence_files=[evidence_path])
+        return await safe_exec("grep", grep_args, timeout=300, evidence_files=[hash_target])
 
     else:
         raise ValueError(f"Unknown tool: {tool_name}")
@@ -189,7 +207,12 @@ class Coordinator:
         return playbook
 
     async def _run_step_with_retries(
-        self, step: dict, step_index: int, evidence_path: str, extra_args: dict | None = None,
+        self,
+        step: dict,
+        step_index: int,
+        evidence_path: str,
+        extra_args: dict | None = None,
+        hash_path: str | None = None,
     ) -> tuple[dict, str]:
         """Execute a playbook step with three-tier self-correction.
 
@@ -200,7 +223,7 @@ class Coordinator:
             args.update(extra_args)
 
         # First attempt
-        result = await run_tool(step["tool"], evidence_path, args)
+        result = await run_tool(step["tool"], evidence_path, args, hash_path=hash_path)
         tool_run_id = self.report.log_tool_run(
             tool=step["tool"],
             args=args,
@@ -241,7 +264,7 @@ class Coordinator:
                 tier=tier,
             )
 
-            result = await run_tool(alt["tool"], evidence_path, alt["args"])
+            result = await run_tool(alt["tool"], evidence_path, alt["args"], hash_path=hash_path)
             prev_run_id = tool_run_id
             tool_run_id = self.report.log_tool_run(
                 tool=alt["tool"],
@@ -393,12 +416,70 @@ class Coordinator:
     _STAGING_EXTS = re.compile(r"(?i)\.(rar|zip|7z|tar|gz|cab)$")
     _DOUBLE_EXT = re.compile(r"(?i)\.\w{2,5}\.(exe|scr|com|pif|bat|cmd)$")
 
+    # Paths to exclude from disk-finding heuristics. These are all sources of
+    # legitimate churn on a normal Windows system — an attacker dropping
+    # executables in WinSxS or the Windows Installer cache would be bizarre,
+    # and the noise drowns real leads in the report. If a case specifically
+    # needs to look inside these paths, that's a targeted follow-up, not a
+    # blanket heuristic.
+    _EXCLUDE_PATHS = re.compile(
+        r"(?i)("
+        r"\$OrphanFiles[/\\]|"           # TSK bucket for orphan inodes (SxS cleanup)
+        r"[/\\]WinSxS[/\\]|"             # Windows side-by-side component store
+        r"[/\\]Windows[/\\]Installer[/\\]|"  # MSI installer cache
+        r"[/\\]SoftwareDistribution[/\\]|"   # Windows Update download cache
+        r"[/\\]Microsoft[/\\]Windows Defender[/\\]|"
+        r"[/\\]Microsoft\.NET[/\\]|"
+        r"[/\\]assembly[/\\]"            # .NET GAC
+        r")",
+    )
+
+    # Cap findings per extractor so a regression in the heuristics can't
+    # flood the report with 3000+ false positives. Analysts can't read
+    # reports that long anyway. The coordinator will add a single summary
+    # finding noting the truncation.
+    _MAX_FINDINGS_PER_EXTRACTOR = 100
+
+    def _cap_and_summarize(
+        self,
+        findings: list[Finding],
+        category: str,
+        tool_used: str,
+        tool_args: dict | None = None,
+    ) -> list[Finding]:
+        """Cap a finding list and append a truncation-summary finding if hit."""
+        if len(findings) <= self._MAX_FINDINGS_PER_EXTRACTOR:
+            return findings
+        truncated_count = len(findings) - self._MAX_FINDINGS_PER_EXTRACTOR
+        capped = findings[: self._MAX_FINDINGS_PER_EXTRACTOR]
+        capped.append(Finding(
+            title=f"{category}: {truncated_count} additional matches truncated",
+            description=(
+                f"Extractor capped at {self._MAX_FINDINGS_PER_EXTRACTOR} "
+                f"findings. {truncated_count} more matches were suppressed. "
+                f"Re-run with tighter filters if this category is the lead."
+            ),
+            confidence=Confidence.UNCERTAIN,
+            tool_used=tool_used,
+            tool_args=tool_args or {},
+            raw_output="",
+            mitre_attack=[],
+        ))
+        return capped
+
     def _extract_findings_from_disk_files(self, stdout: str, tool_run_id: str) -> list[Finding]:
         """Parse fls output and flag suspicious file paths."""
-        findings = []
+        suspicious_path_findings: list[Finding] = []
+        double_ext_findings: list[Finding] = []
+        staging_findings: list[Finding] = []
+
         for line in stdout.strip().split("\n"):
             line = line.strip()
             if not line:
+                continue
+
+            # Skip well-known noise paths before any other checks.
+            if self._EXCLUDE_PATHS.search(line):
                 continue
 
             # Deleted file flag
@@ -406,7 +487,7 @@ class Coordinator:
 
             # Check for suspicious locations + executables
             if self._SUSPICIOUS_PATHS.search(line) and self._SUSPICIOUS_EXTS.search(line):
-                findings.append(Finding(
+                suspicious_path_findings.append(Finding(
                     title=f"Executable in suspicious path{' (DELETED)' if is_deleted else ''}",
                     description=line.strip(),
                     confidence=Confidence.INFERRED,
@@ -415,9 +496,13 @@ class Coordinator:
                     mitre_attack=["T1059"],
                 ))
 
-            # Double extensions
-            if self._DOUBLE_EXT.search(line):
-                findings.append(Finding(
+            # Double extensions — only meaningful in user-writable locations.
+            # System paths legitimately have names like 'Microsoft.NET.exe'.
+            if self._DOUBLE_EXT.search(line) and (
+                self._SUSPICIOUS_PATHS.search(line)
+                or re.search(r"(?i)([/\\]Users[/\\]|[/\\]home[/\\])", line)
+            ):
+                double_ext_findings.append(Finding(
                     title=f"Double extension file{' (DELETED)' if is_deleted else ''}",
                     description=f"Possible masquerading: {line.strip()}",
                     confidence=Confidence.INFERRED,
@@ -428,7 +513,7 @@ class Coordinator:
 
             # Data staging archives in user dirs
             if self._STAGING_EXTS.search(line) and re.search(r"(?i)(Users|home)", line):
-                findings.append(Finding(
+                staging_findings.append(Finding(
                     title=f"Archive in user directory{' (DELETED)' if is_deleted else ''}",
                     description=f"Possible data staging: {line.strip()}",
                     confidence=Confidence.UNCERTAIN,
@@ -437,17 +522,50 @@ class Coordinator:
                     mitre_attack=["T1074.001"],
                 ))
 
+        findings: list[Finding] = []
+        findings += self._cap_and_summarize(
+            suspicious_path_findings, "Executables in suspicious paths", "disk_list_files",
+        )
+        findings += self._cap_and_summarize(
+            double_ext_findings, "Double-extension files", "disk_list_files",
+        )
+        findings += self._cap_and_summarize(
+            staging_findings, "Archives in user dirs", "disk_list_files",
+        )
         return findings
 
     def _extract_findings_from_deleted_files(self, stdout: str, tool_run_id: str) -> list[Finding]:
-        """Flag deleted executables and archives."""
-        findings = []
+        """Flag deleted executables and archives.
+
+        Same path discipline as the active-file extractor: only consider
+        files in attacker-writable locations (Temp, AppData, ProgramData,
+        user dirs). Without this gate the extractor flags thousands of
+        normal WinSxS / Windows Update orphan inodes as 'deleted executable'
+        on every run.
+        """
+        exe_findings: list[Finding] = []
+        archive_findings: list[Finding] = []
+        user_path = re.compile(r"(?i)([/\\]Users[/\\]|[/\\]home[/\\])")
+
         for line in stdout.strip().split("\n"):
             line = line.strip()
             if not line:
                 continue
+
+            # Exclude Windows component store / update churn.
+            if self._EXCLUDE_PATHS.search(line):
+                continue
+
+            # Attackers drop & delete from user-writable / suspicious paths,
+            # not from C:\Windows\WinSxS. Gate on path before considering ext.
+            in_interesting_path = (
+                self._SUSPICIOUS_PATHS.search(line) or user_path.search(line)
+            )
+            if not in_interesting_path:
+                continue
+
             if self._SUSPICIOUS_EXTS.search(line):
-                findings.append(Finding(
+                exe_findings.append(Finding(
                     title=f"Deleted executable: {line.split('/')[-1].split(':')[0].strip()}",
                     description=f"Deleted file may contain malware or attacker tools: {line}",
                     confidence=Confidence.INFERRED,
@@ -457,7 +575,7 @@ class Coordinator:
                     mitre_attack=["T1070.004"],
                 ))
             if self._STAGING_EXTS.search(line):
-                findings.append(Finding(
+                archive_findings.append(Finding(
                     title=f"Deleted archive: {line.split('/')[-1].split(':')[0].strip()}",
                     description=f"Deleted archive may indicate data staging/exfiltration cleanup: {line}",
                     confidence=Confidence.UNCERTAIN,
@@ -466,6 +584,16 @@ class Coordinator:
                     raw_output=line,
                     mitre_attack=["T1070.004", "T1074.001"],
                 ))
+
+        findings: list[Finding] = []
+        findings += self._cap_and_summarize(
+            exe_findings, "Deleted executables", "disk_list_files",
+            tool_args={"deleted_only": True},
+        )
+        findings += self._cap_and_summarize(
+            archive_findings, "Deleted archives", "disk_list_files",
+            tool_args={"deleted_only": True},
+        )
         return findings
 
     # ------------------------------------------------------------------
@@ -663,6 +791,24 @@ class Coordinator:
         self.report.evidence_path = evidence_path
         self.report.evidence_type = evidence_type.value
 
+        # For E01 disk images, ewfmount once here and hand the raw FUSE path
+        # to tools below. TSK on Ubuntu isn't built with libewf support, so
+        # mmls/fls/fsstat/icat cannot read .E01 directly. We keep the original
+        # path around as the hash target so audit logs reference the real
+        # evidence file (16GB E01) rather than the multi-TB FUSE view.
+        tool_evidence_path = evidence_path
+        hash_path: str | None = None
+        if evidence_type == EvidenceType.DISK and is_ewf(evidence_path):
+            try:
+                tool_evidence_path = ensure_raw(evidence_path)
+                hash_path = evidence_path
+            except RuntimeError as e:
+                self.report.errors.append(
+                    f"EWF auto-mount failed: {e}. TSK tools cannot read .E01 "
+                    "directly — ensure /dev/fuse and SYS_ADMIN are available "
+                    "in the container."
+                )
+
         # Initialize KB and check for prior case intelligence
         try:
             init_db()
@@ -682,7 +828,7 @@ class Coordinator:
                 self._write_progress(step_index, step["name"], "in_progress")
 
                 result, tool_run_id = await self._run_step_with_retries(
-                    step, step_index, evidence_path,
+                    step, step_index, tool_evidence_path, hash_path=hash_path,
                 )
                 stdout = result.get("stdout", "")
 
@@ -700,6 +846,30 @@ class Coordinator:
                     if tr.id == tool_run_id:
                         tr.enriched_output = enriched
                         break
+
+                # Partition-image handling: mmls fails with rc!=0 when the
+                # "disk" image is actually a single-filesystem partition with
+                # no MBR/GPT (common in SRL-2018-style "c-drive" E01s). Log it
+                # as a self-correction note instead of a hard failure — the
+                # rest of the disk playbook already defaults to offset=0
+                # which works directly on partition images.
+                if (
+                    step["tool"] == "disk_partitions"
+                    and result.get("return_code", -1) != 0
+                ):
+                    self.report.log_self_correction(
+                        step_name=step["name"],
+                        original_tool="mmls",
+                        original_args={"image": tool_evidence_path},
+                        corrected_tool="fsstat",
+                        corrected_args={"offset": 0},
+                        reason=(
+                            "mmls found no partition table — evidence is a "
+                            "single-filesystem partition image, not a full "
+                            "disk. Continuing with offset=0."
+                        ),
+                        tier=1,
+                    )
 
                 # --- Extract findings based on tool type ---
                 new_findings: list[Finding] = []
