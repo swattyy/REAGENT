@@ -440,6 +440,143 @@ class Coordinator:
     # finding noting the truncation.
     _MAX_FINDINGS_PER_EXTRACTOR = 100
 
+    # When 5+ suspicious files share a parent directory, they are almost
+    # always a single operation (DISM extraction, installer staging, update
+    # download) rather than N independent attacker actions. Collapsing into
+    # one directory-level finding keeps the signal (the dir itself) while
+    # killing the noise (N per-file findings).
+    _CLUSTER_THRESHOLD = 5
+
+    # Regex to pull the parent directory out of an fls line. fls output looks
+    # like:  r/r * 12345-128-1:\tUsers/alice/AppData/Local/Temp/foo/bar.exe
+    # We split on the tab, drop the trailing filename, and normalize slashes.
+    _FLS_PATH_RE = re.compile(r"\t(.+)$")
+
+    def _parent_dir(self, line: str) -> str | None:
+        """Extract the parent directory from an fls output line."""
+        m = self._FLS_PATH_RE.search(line)
+        if not m:
+            return None
+        path = m.group(1).replace("\\", "/")
+        # Strip TSK's ADS suffix after ':' if present (e.g. "file.exe:$DATA")
+        path = path.split(":")[0]
+        parent, _, _ = path.rpartition("/")
+        return parent or None
+
+    def _basename(self, line: str) -> str | None:
+        """Extract the filename from an fls output line."""
+        m = self._FLS_PATH_RE.search(line)
+        if not m:
+            return None
+        path = m.group(1).replace("\\", "/").split(":")[0]
+        return path.rpartition("/")[2] or None
+
+    def _cluster_or_emit(
+        self,
+        findings: list[Finding],
+        category: str,
+        tool_used: str,
+        mitre: list[str],
+        tool_args: dict | None = None,
+    ) -> list[Finding]:
+        """Compress noise with two clustering passes:
+
+        1. By basename — catches the "same filename replicated across N
+           installer/version dirs" pattern (e.g. 14× `ui-strings.js` in an
+           Adobe Creative Cloud staging tree).
+        2. By parent directory — catches the "single operation dropping N
+           files in one dir" pattern (e.g. 116 DISM DLLs in a Windows Temp
+           GUID directory).
+
+        Clusters of >= 5 collapse into one finding; everything else passes
+        through unchanged. Preserves signal (the cluster's existence) while
+        killing per-file noise.
+        """
+        if not findings:
+            return findings
+
+        # Pass 1: cluster by basename
+        by_name: dict[str, list[Finding]] = {}
+        pass1_out: list[Finding] = []
+        name_order: list[str] = []
+        for f in findings:
+            name = self._basename(f.raw_output)
+            if name is None:
+                pass1_out.append(f)
+                continue
+            if name not in by_name:
+                by_name[name] = []
+                name_order.append(name)
+            by_name[name].append(f)
+
+        for name in name_order:
+            group = by_name[name]
+            if len(group) < self._CLUSTER_THRESHOLD:
+                pass1_out.extend(group)
+                continue
+            sample_dirs = []
+            for f in group[:3]:
+                parent = self._parent_dir(f.raw_output) or "<unknown>"
+                sample_dirs.append(parent)
+            pass1_out.append(Finding(
+                title=f"{category}: {len(group)} copies of {name} across dirs",
+                description=(
+                    f"{len(group)} suspicious files named '{name}' found in "
+                    f"different parent dirs — likely one file replicated by "
+                    f"a versioned installer or staging tree. Sample dirs: "
+                    f"{', '.join(sample_dirs)}"
+                    f"{'...' if len(group) > 3 else ''}"
+                ),
+                confidence=Confidence.UNCERTAIN,
+                tool_used=tool_used,
+                tool_args=tool_args or {},
+                raw_output=group[0].raw_output,
+                mitre_attack=mitre,
+            ))
+
+        # Pass 2: cluster remaining findings by parent directory
+        by_dir: dict[str, list[Finding]] = {}
+        loose: list[Finding] = []
+        dir_order: list[str] = []
+        for f in pass1_out:
+            # Don't re-cluster cluster summaries from pass 1.
+            if f.title.startswith(f"{category}:"):
+                loose.append(f)
+                continue
+            parent = self._parent_dir(f.raw_output)
+            if parent is None:
+                loose.append(f)
+                continue
+            if parent not in by_dir:
+                by_dir[parent] = []
+                dir_order.append(parent)
+            by_dir[parent].append(f)
+
+        out: list[Finding] = list(loose)
+        for parent in dir_order:
+            group = by_dir[parent]
+            if len(group) < self._CLUSTER_THRESHOLD:
+                out.extend(group)
+                continue
+            sample_names = []
+            for f in group[:3]:
+                sample_names.append(self._basename(f.raw_output) or "?")
+            out.append(Finding(
+                title=f"{category}: {len(group)} files clustered in {parent}",
+                description=(
+                    f"{len(group)} suspicious files share parent dir '{parent}'. "
+                    f"Likely a single operation (DISM extraction, installer "
+                    f"staging, update download). Sample: {', '.join(sample_names)}"
+                    f"{'...' if len(group) > 3 else ''}"
+                ),
+                confidence=Confidence.UNCERTAIN,
+                tool_used=tool_used,
+                tool_args=tool_args or {},
+                raw_output=group[0].raw_output,
+                mitre_attack=mitre,
+            ))
+        return out
+
     def _cap_and_summarize(
         self,
         findings: list[Finding],
@@ -522,6 +659,22 @@ class Coordinator:
                     mitre_attack=["T1074.001"],
                 ))
 
+        suspicious_path_findings = self._cluster_or_emit(
+            suspicious_path_findings,
+            "Executables in suspicious paths",
+            "disk_list_files", ["T1059"],
+        )
+        double_ext_findings = self._cluster_or_emit(
+            double_ext_findings,
+            "Double-extension files",
+            "disk_list_files", ["T1036.007"],
+        )
+        staging_findings = self._cluster_or_emit(
+            staging_findings,
+            "Archives in user dirs",
+            "disk_list_files", ["T1074.001"],
+        )
+
         findings: list[Finding] = []
         findings += self._cap_and_summarize(
             suspicious_path_findings, "Executables in suspicious paths", "disk_list_files",
@@ -584,6 +737,19 @@ class Coordinator:
                     raw_output=line,
                     mitre_attack=["T1070.004", "T1074.001"],
                 ))
+
+        exe_findings = self._cluster_or_emit(
+            exe_findings,
+            "Deleted executables",
+            "disk_list_files", ["T1070.004"],
+            tool_args={"deleted_only": True},
+        )
+        archive_findings = self._cluster_or_emit(
+            archive_findings,
+            "Deleted archives",
+            "disk_list_files", ["T1070.004", "T1074.001"],
+            tool_args={"deleted_only": True},
+        )
 
         findings: list[Finding] = []
         findings += self._cap_and_summarize(
