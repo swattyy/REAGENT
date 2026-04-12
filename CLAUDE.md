@@ -14,8 +14,9 @@ Build autonomous AI agents for incident response on the SANS SIFT Workstation. A
 ## Environment
 - Windows 11, Python 3.14 at `<local-path>`
 - Use `python` not `python3` (Windows)
-- WSL2 with a dedicated `REAGENT-SIFT` distro (Ubuntu 22.04 imported via `wsl --import` from cloud-images.ubuntu.com, SIFT installed via cast). User inside is `reagent`. Setup never touches any other WSL distros the user already has.
-- Docker Desktop installed (fallback mode) at `C:\Program Files\Docker\Docker\resources\bin\docker.exe`
+- **Docker Desktop is the only supported runtime.** Forensic tools run inside the `reagent-sift` image built from `Dockerfile` via `docker compose build`. Teammates pulling the repo run everything through `docker compose run --rm --entrypoint python3 sift ...` — no WSL, no host SIFT install.
+- Evidence paths on the host (`./test_data/...`) are mounted read-only to `/evidence/...` in the container; cases/logs/live dirs are mounted read-write. The MCP server itself also runs inside the container (see `.mcp.json`).
+- Git Bash on Windows mangles leading-slash paths — always prefix investigation commands with `MSYS_NO_PATHCONV=1` when invoking `docker compose run` from Git Bash.
 
 ## Architecture — Multi-Agent + Custom MCP Server
 ```
@@ -126,8 +127,8 @@ Claude Code can read/write markdown notes here for persistent memory across sess
 ## Conventions
 - Identity: swatyy everywhere
 - GitHub repos: **private** unless explicitly told otherwise
-- Use `python` not `python3` (Windows)
-- WSL (`REAGENT-SIFT` — dedicated Ubuntu 22.04 distro) handles forensic tool execution (primary), Docker as fallback
+- Use `python` not `python3` (Windows host); inside the container everything is `python3`
+- Docker is the *only* forensic runtime — WSL support has been removed. Submission + teammate onboarding go through `docker compose build` + `docker compose run`
 - Evidence is always mounted read-only — never modify evidence files
 - No separate API keys — Claude Code (Max plan) is the only LLM
 

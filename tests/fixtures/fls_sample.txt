@@ -1,0 +1,15 @@
+r/r * 10000-128-1:	Users/alice/AppData/Local/Temp/foo/a.exe
+r/r * 10001-128-1:	Users/alice/AppData/Local/Temp/foo/b.exe
+r/r * 10002-128-1:	Users/alice/AppData/Local/Temp/foo/c.exe
+r/r * 10003-128-1:	Users/alice/AppData/Local/Temp/foo/d.exe
+r/r * 10004-128-1:	Users/alice/AppData/Local/Temp/foo/e.exe
+r/r * 10005-128-1:	Users/alice/AppData/Local/Temp/foo/f.exe
+r/r * 20000-128-1:	Users/alice/AppData/Local/Temp/bar/ui-strings.js
+r/r * 20001-128-1:	Users/alice/AppData/Local/Temp/baz/ui-strings.js
+r/r * 20002-128-1:	Users/alice/AppData/Local/Temp/qux/ui-strings.js
+r/r * 20003-128-1:	Users/alice/AppData/Local/Temp/quux/ui-strings.js
+r/r * 20004-128-1:	Users/alice/AppData/Local/Temp/corge/ui-strings.js
+r/r * 20005-128-1:	Users/alice/AppData/Local/Temp/grault/ui-strings.js
+r/r * 30000-128-1:	Users/alice/AppData/Local/Temp/loneexe.exe
+++ Could not read some inode
+r/r * 40000-128-1:	Users/alice/AppData/Local/Temp/somewhere/garply.exe

@@ -17,8 +17,6 @@ import json
 import os
 import re
 import sys
-from datetime import datetime, timezone
-from pathlib import Path
 from typing import Annotated, Literal
 
 from mcp.server.fastmcp import FastMCP
@@ -30,6 +28,8 @@ sys.path.insert(0, str(os.path.join(os.path.dirname(__file__), "..")))
 
 from guardrails import safe_exec, get_session_path, truncate_output, validate_evidence_path
 from agents.forensic_knowledge import TOOL_KNOWLEDGE
+from core.live_emitter import record_finding as live_record_finding
+from core.tool_dispatch import build_volatility_args
 
 # ---------------------------------------------------------------------------
 # Server setup
@@ -45,8 +45,12 @@ mcp = FastMCP(
     ),
 )
 
-# Whether to route commands through WSL2 (Windows host) or run natively (Linux)
-WSL_EXEC = os.environ.get("SIFT_WSL_EXEC", "true").lower() == "true"
+# Legacy flag from the dual WSL/Docker era. REAGENT is now Docker-only; the
+# default is `false` so the server runs tools directly as subprocess calls
+# inside the container. docker-compose.yml pins SIFT_WSL_EXEC=false explicitly.
+# Kept as an env knob only so the flag can still be flipped for local WSL
+# experimentation without a code change.
+WSL_EXEC = os.environ.get("SIFT_WSL_EXEC", "false").lower() == "true"
 
 
 def _enrich_result(result: dict, tool_key: str) -> dict:
@@ -76,7 +80,8 @@ def _enrich_result(result: dict, tool_key: str) -> dict:
 VOLATILITY_PLUGINS = [
     "windows.pslist", "windows.pstree", "windows.psscan",
     "windows.cmdline", "windows.netscan", "windows.netstat",
-    "windows.malfind", "windows.dlllist", "windows.modules",
+    "windows.malfind", "windows.malware.malfind.Malfind",
+    "windows.dlllist", "windows.modules",
     "windows.modscan", "windows.handles", "windows.svcscan",
     "windows.filescan", "windows.dumpfiles", "windows.vadinfo",
     "windows.registry.hivelist", "windows.registry.printkey",
@@ -93,7 +98,7 @@ async def volatility_run(
     memory_dump: Annotated[str, Field(description="Path to memory dump file (.vmem, .raw, .dmp, .lime)")],
     plugin: Annotated[str, Field(description=f"Volatility plugin to run. Available: {', '.join(VOLATILITY_PLUGINS)}")],
     pid: Annotated[int | None, Field(description="Filter by process ID")] = None,
-    output_format: Annotated[Literal["csv", "json", "text"], Field(description="Output format (CSV recommended — ~50% fewer tokens than JSON)")] = "csv",
+    output_format: Annotated[Literal["csv", "json", "text"], Field(description="Output format. Defaults to text to match the coordinator's TSV extractors (psscan/netscan/malfind split on tab); switch to csv/json only when you don't need those extractors.")] = "text",
 ) -> dict:
     """Run a Volatility 3 plugin against a memory dump.
 
@@ -106,12 +111,12 @@ async def volatility_run(
             "status": "blocked",
         }
 
-    args = ["-f", memory_dump]
-    if output_format in ("json", "csv"):
-        args += ["-r", output_format]
-    args.append(plugin)
-    if pid is not None:
-        args += ["--pid", str(pid)]
+    args = build_volatility_args(
+        plugin=plugin,
+        pid=pid,
+        output_format=output_format,
+        memory_dump=memory_dump,
+    )
 
     result = await safe_exec(
         "vol",
@@ -947,9 +952,6 @@ async def kb_check_text(
 # LIVE DASHBOARD — Finding emission for real-time visualization
 # ---------------------------------------------------------------------------
 
-LIVE_FINDINGS_PATH = Path(__file__).parent.parent / "live" / "live_findings.json"
-
-
 @mcp.tool()
 async def emit_finding(
     title: Annotated[str, Field(description="Short title for the finding")],
@@ -966,35 +968,16 @@ async def emit_finding(
     Call this whenever you identify a significant finding during an
     investigation. The finding streams to the dashboard in real time
     via WebSocket. Findings are also available in the final report.
+    Writes through `core.live_emitter` so coordinator-driven runs and
+    MCP-driven runs share the same sink.
     """
-    finding = {
-        "title": title,
-        "confidence": confidence,
-        "observation": observation,
-        "interpretation": interpretation,
-        "tools_used": tools_used,
-        "recorded_at": datetime.now(timezone.utc).isoformat(),
-    }
-
-    try:
-        LIVE_FINDINGS_PATH.parent.mkdir(exist_ok=True)
-        if LIVE_FINDINGS_PATH.exists():
-            with open(LIVE_FINDINGS_PATH) as f:
-                findings = json.load(f)
-        else:
-            findings = []
-        findings.append(finding)
-        with open(LIVE_FINDINGS_PATH, "w") as f:
-            json.dump(findings, f, indent=2)
-    except Exception as e:
-        return {"error": f"Failed to write finding: {e}"}
-
-    return {
-        "status": "recorded",
-        "finding_index": len(findings),
-        "title": title,
-        "confidence": confidence,
-    }
+    return live_record_finding(
+        title=title,
+        confidence=confidence,
+        observation=observation,
+        interpretation=interpretation,
+        tools_used=tools_used,
+    )
 
 
 # ---------------------------------------------------------------------------

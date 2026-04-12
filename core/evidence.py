@@ -25,6 +25,11 @@ EXTENSION_MAP: dict[str, EvidenceType] = {
     ".cap": EvidenceType.NETWORK,
     # Timeline
     ".plaso": EvidenceType.TIMELINE,
+    # Windows event logs
+    ".evtx": EvidenceType.LOG,
+    # Registry hives
+    ".reg": EvidenceType.REGISTRY,
+    ".regf": EvidenceType.REGISTRY,
 }
 
 # Ambiguous extensions need filename hints to disambiguate.

@@ -80,6 +80,8 @@ ALLOWED_COMMANDS: dict[str, str] = {
     "bulk_extractor": "bulk_extractor",
     # RegRipper
     "rip.pl": "rip.pl",
+    # Windows event log parsing
+    "EvtxECmd": "EvtxECmd",
 }
 
 # ---------------------------------------------------------------------------
@@ -424,8 +426,12 @@ async def safe_exec(
 
     # Resolve wsl_exec from env if caller didn't pin it. Explicit True/False
     # from the caller still wins — this only applies to the default path.
+    # REAGENT is Docker-only now, so the default is False (run subprocess
+    # directly inside the container). The legacy WSL routing code below
+    # remains reachable for opt-in local experimentation, but is not
+    # exercised in the submission pipeline.
     if wsl_exec is None:
-        wsl_exec = os.environ.get("SIFT_WSL_EXEC", "true").strip().lower() != "false"
+        wsl_exec = os.environ.get("SIFT_WSL_EXEC", "false").strip().lower() == "true"
 
     # Step 1: Validate command
     binary = validate_command(command)

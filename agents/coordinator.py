@@ -31,8 +31,10 @@ from agents.playbooks import PLAYBOOKS
 from core.evidence import detect_evidence_type
 from core.ewf import ensure_raw, is_ewf
 from core.knowledge_base import check_known_iocs, ingest_report, init_db
+from core.live_emitter import record_finding as live_record_finding, reset_live_findings
 from core.self_correct import ToolResult, get_alternative_approach, should_retry
-from mcp_server.guardrails import safe_exec
+from core.tool_dispatch import run_tool
+from mcp_server.guardrails import get_audit_logger
 
 COMPLETION_PROMISE = "<promise>TASK_COMPLETE</promise>"
 
@@ -40,130 +42,18 @@ COMPLETION_PROMISE = "<promise>TASK_COMPLETE</promise>"
 MAX_RETRIES_PER_STEP = 3
 
 
-async def run_tool(
-    tool_name: str,
-    evidence_path: str,
-    args: dict,
-    *,
-    hash_path: str | None = None,
-) -> dict:
-    """Execute a forensic tool via the guardrails layer.
-
-    Maps playbook tool names to actual safe_exec calls.
-
-    Args:
-        evidence_path: Path passed to the tool binary. For E01 disk images,
-            this is typically the ewfmount-exposed raw view (since TSK on
-            Ubuntu isn't built with libewf support).
-        hash_path: Path to hash for integrity/audit. Defaults to
-            evidence_path. For E01 images, the caller should pass the
-            original .E01 file here so we hash the real evidence, not the
-            16GB FUSE view of it.
-    """
-    hash_target = hash_path or evidence_path
-
-    if tool_name == "volatility_run":
-        exec_args = ["-q", "-f", evidence_path]
-        # The extractors below (psscan, netscan, malfind, etc.) parse vol's
-        # default text output, which is tab-separated when piped. Only switch
-        # away from that default when a caller explicitly asks for json/csv.
-        fmt = args.get("output_format", "text")
-        if fmt in ("json", "csv"):
-            exec_args += ["-r", fmt]
-        exec_args.append(args["plugin"])
-        if args.get("pid"):
-            exec_args += ["--pid", str(args["pid"])]
-        return await safe_exec("vol", exec_args, timeout=600, evidence_files=[hash_target])
-
-    elif tool_name == "disk_partitions":
-        return await safe_exec("mmls", [evidence_path], evidence_files=[hash_target])
-
-    elif tool_name == "disk_filesystem_info":
-        offset = str(args.get("offset", 0))
-        return await safe_exec("fsstat", ["-o", offset, evidence_path], evidence_files=[hash_target])
-
-    elif tool_name == "disk_list_files":
-        offset = str(args.get("offset", 0))
-        exec_args = ["-o", offset]
-        if args.get("recursive"):
-            exec_args.append("-r")
-        if args.get("deleted_only"):
-            exec_args.append("-d")
-        exec_args.append(evidence_path)
-        return await safe_exec("fls", exec_args, evidence_files=[hash_target])
-
-    elif tool_name == "disk_create_bodyfile":
-        offset = str(args.get("offset", 0))
-        mount = args.get("mount_point", "/")
-        return await safe_exec("fls", ["-o", offset, "-r", "-m", mount, evidence_path], evidence_files=[hash_target], timeout=600)
-
-    elif tool_name == "network_pcap_info":
-        return await safe_exec("capinfos", [evidence_path], evidence_files=[hash_target])
-
-    elif tool_name == "network_analyze_pcap":
-        exec_args = ["-r", evidence_path]
-        if args.get("json_output"):
-            exec_args.append("LogAscii::use_json=T")
-        return await safe_exec("zeek", exec_args, evidence_files=[hash_target], timeout=600)
-
-    elif tool_name == "network_tshark_filter":
-        exec_args = ["-r", evidence_path, "-2", "-R", args["display_filter"], "-c", "1000"]
-        if "fields" in args:
-            exec_args += ["-T", "fields"]
-            for f in args["fields"].split(","):
-                exec_args += ["-e", f.strip()]
-        return await safe_exec("tshark", exec_args, evidence_files=[hash_target])
-
-    elif tool_name == "network_dns_queries":
-        exec_args = [
-            "-r", evidence_path, "-2", "-R", "dns.flags.response == 0",
-            "-T", "fields", "-e", "ip.src", "-e", "dns.qry.name", "-e", "dns.qry.type",
-            "-E", "header=y", "-E", "separator=\t", "-c", str(args.get("max_results", 2000)),
-        ]
-        return await safe_exec("tshark", exec_args, evidence_files=[hash_target])
-
-    elif tool_name == "network_http_hosts":
-        exec_args = [
-            "-r", evidence_path, "-2", "-R", "http.request",
-            "-T", "fields", "-e", "ip.src", "-e", "ip.dst",
-            "-e", "http.request.method", "-e", "http.host",
-            "-e", "http.request.uri", "-e", "http.user_agent",
-            "-E", "header=y", "-E", "separator=\t", "-c", str(args.get("max_results", 2000)),
-        ]
-        return await safe_exec("tshark", exec_args, evidence_files=[hash_target])
-
-    elif tool_name == "network_connections_summary":
-        exec_args = ["-r", evidence_path, "-q", "-z", "conv,ip"]
-        return await safe_exec("tshark", exec_args, evidence_files=[hash_target], timeout=300)
-
-    elif tool_name == "timeline_info":
-        return await safe_exec("pinfo.py", [evidence_path], evidence_files=[hash_target])
-
-    elif tool_name == "timeline_filter":
-        exec_args = ["-o", args.get("output_format", "json_line")]
-        exec_args.append(evidence_path)
-        if args.get("date_filter"):
-            exec_args.append(args["date_filter"])
-        return await safe_exec("psort.py", exec_args, evidence_files=[hash_target], timeout=600)
-
-    elif tool_name == "search_evidence_strings":
-        # Tier 3 fallback — run strings search via safe_exec
-        pattern = args.get("pattern", "")
-        encoding = args.get("encoding", "both")
-        grep_args = ["-a", "-i"]
-        if args.get("regex"):
-            grep_args.append("-P")
-        else:
-            grep_args.append("-F")
-        grep_args += ["-m", "100", pattern, evidence_path]
-        return await safe_exec("grep", grep_args, timeout=300, evidence_files=[hash_target])
-
-    else:
-        raise ValueError(f"Unknown tool: {tool_name}")
-
-
 class Coordinator:
     """Drives a forensic investigation from evidence to findings."""
+
+    # Tools to skip when ewfmount has failed on an .E01 evidence file. These
+    # are all TSK binaries that would otherwise crawl through a broken FUSE
+    # view and emit cryptic libewf errors for every step.
+    _DISK_TOOLS = {
+        "disk_partitions",
+        "disk_filesystem_info",
+        "disk_list_files",
+        "disk_create_bodyfile",
+    }
 
     def __init__(self, case_id: str, progress_dir: str | None = None):
         self.case_id = case_id
@@ -171,6 +61,33 @@ class Coordinator:
         self.progress_dir = progress_dir or os.path.join("cases", case_id)
         self.cross_case_hits: list[dict] = []
         self.kb_summary: dict | None = None
+        # Set by `investigate()` when ewfmount fails on an .E01 — tells the
+        # main playbook loop to skip TSK steps rather than silently running
+        # them against a broken FUSE view.
+        self._disk_tools_unavailable = False
+
+    def _kb_check_logged(self, text: str) -> list[dict]:
+        """Call `check_known_iocs` and log the call to the audit trail.
+
+        The coordinator calls `check_known_iocs` directly (rather than
+        through the MCP `kb_lookup_ioc` tool), so without this the audit
+        log has no record of KB lookups. Emitting a synthetic entry keeps
+        the finding→tool traceability story honest.
+        """
+        try:
+            hits = check_known_iocs(text, exclude_case=self.case_id)
+        except Exception:
+            return []
+        try:
+            get_audit_logger().log({
+                "event": "kb_lookup",
+                "case_id": self.case_id,
+                "query_preview": text[:200],
+                "hits": len(hits),
+            })
+        except Exception:
+            pass
+        return hits
 
     def _progress_path(self) -> str:
         return os.path.join(self.progress_dir, "progress.json")
@@ -286,6 +203,23 @@ class Coordinator:
 
         return result, tool_run_id
 
+    # Known-legitimate 32-bit vendor agents on 64-bit Windows. The EPROCESS
+    # ImageFileName is truncated to 15 chars, so long names appear clipped.
+    _VENDOR_WOW64_ALLOWLIST = {
+        "armsvc.exe",        # Adobe Acrobat Updater
+        "hipmgmt.exe",       # McAfee Host IPS
+        "vstskmgr.exe",      # McAfee VirusScan task manager
+        "mfeann.exe",        # McAfee announcer
+        "macompatsvc.ex",    # McAfee compatibility svc (truncated)
+        "macompatsvc.exe",
+        "mfemactl.exe",      # McAfee management control
+        "mcshield.exe",      # McAfee on-access scanner
+        "mctray.exe",        # McAfee tray
+        "naprdmgr.exe",      # McAfee agent
+        "frameworkservi",    # McAfee framework (truncated)
+        "frameworkservice.exe",
+    }
+
     def _extract_findings_from_psscan(self, stdout: str, tool_run_id: str) -> list[Finding]:
         """Parse psscan output and flag suspicious processes."""
         findings = []
@@ -300,8 +234,9 @@ class Coordinator:
 
             pid, ppid, name = parts[0].strip(), parts[1].strip(), parts[2].strip()
             wow64 = parts[7].strip() if len(parts) > 7 else ""
+            vendor_ok = name.lower() in self._VENDOR_WOW64_ALLOWLIST
 
-            if wow64 == "True" and name not in ("", "System"):
+            if wow64 == "True" and name not in ("", "System") and not vendor_ok:
                 findings.append(Finding(
                     title=f"32-bit process on 64-bit system: {name}",
                     description=f"{name} (PID {pid}, PPID {ppid}) running as WoW64. Could indicate malware compiled for x86.",
@@ -385,19 +320,28 @@ class Coordinator:
         return findings
 
     def _extract_findings_from_malfind(self, stdout: str, tool_run_id: str) -> list[Finding]:
-        """Parse malfind output. Any result is a high-confidence indicator."""
+        """Parse malfind output. Any data row is a high-confidence indicator.
+
+        Volatility 3 always emits a banner line ("Volatility 3 Framework ...")
+        plus a TSV header row even when there are zero results, so a simple
+        line-count check isn't enough — we have to look for a row that starts
+        with a numeric PID.
+        """
         findings = []
-        stdout = stdout.strip()
-        if not stdout or len(stdout.split("\n")) <= 1:
+        data_rows = [
+            line for line in stdout.splitlines()
+            if line and line.split("\t", 1)[0].strip().isdigit()
+        ]
+        if not data_rows:
             return findings
 
         findings.append(Finding(
             title="Injected code detected by malfind",
-            description="Volatility malfind found executable code injected into process memory. This is a strong malware indicator.",
+            description=f"Volatility malfind found executable code injected into process memory ({len(data_rows)} region(s)). This is a strong malware indicator.",
             confidence=Confidence.CONFIRMED,
             tool_used="volatility_run",
             tool_args={"plugin": "windows.malfind"},
-            raw_output=stdout[:2000],
+            raw_output="\n".join(data_rows)[:2000],
             mitre_attack=["T1055"],
         ))
         return findings
@@ -449,26 +393,33 @@ class Coordinator:
 
     # Regex to pull the parent directory out of an fls line. fls output looks
     # like:  r/r * 12345-128-1:\tUsers/alice/AppData/Local/Temp/foo/bar.exe
-    # We split on the tab, drop the trailing filename, and normalize slashes.
-    _FLS_PATH_RE = re.compile(r"\t(.+)$")
+    # The inode-prefix guard (`r/r`, `d/d`, etc., optionally followed by `*`
+    # for deleted) filters out banner lines, warnings, and malformed rows so
+    # a stray `\t` in a log message doesn't get parsed as a path.
+    _FLS_ROW_RE = re.compile(
+        r"^[rdb\-]/[rdb\-]\s+(?:\*\s+)?[0-9][0-9\-]*\s*:\s*\t(.+)$",
+    )
+
+    def _fls_path(self, line: str) -> str | None:
+        """Return the path portion of an fls row, or None if malformed."""
+        m = self._FLS_ROW_RE.match(line.strip())
+        if not m:
+            return None
+        return m.group(1).replace("\\", "/").split(":", 1)[0]
 
     def _parent_dir(self, line: str) -> str | None:
         """Extract the parent directory from an fls output line."""
-        m = self._FLS_PATH_RE.search(line)
-        if not m:
+        path = self._fls_path(line)
+        if path is None:
             return None
-        path = m.group(1).replace("\\", "/")
-        # Strip TSK's ADS suffix after ':' if present (e.g. "file.exe:$DATA")
-        path = path.split(":")[0]
         parent, _, _ = path.rpartition("/")
         return parent or None
 
     def _basename(self, line: str) -> str | None:
         """Extract the filename from an fls output line."""
-        m = self._FLS_PATH_RE.search(line)
-        if not m:
+        path = self._fls_path(line)
+        if path is None:
             return None
-        path = m.group(1).replace("\\", "/").split(":")[0]
         return path.rpartition("/")[2] or None
 
     def _cluster_or_emit(
@@ -930,7 +881,18 @@ class Coordinator:
         steps_attempted = {tr.step_index for tr in self.report.tools_run}
         for i, step in enumerate(playbook):
             if i not in steps_attempted and step.get("on_empty") != "abort":
+                # Disk steps are expected to be skipped when ewfmount failed.
+                # That's a valid hard-abort path, not an incomplete run.
+                if self._disk_tools_unavailable and step["tool"] in self._DISK_TOOLS:
+                    continue
                 issues.append(f"Step '{step['name']}' was never attempted")
+
+        # Hard-fail disk investigations whose TSK half never ran.
+        if self._disk_tools_unavailable:
+            issues.append(
+                "Disk tools unavailable (ewfmount failed) — rerun with "
+                "/dev/fuse + SYS_ADMIN to read .E01 evidence"
+            )
 
         # Check for unresolved errors
         if self.report.errors:
@@ -969,16 +931,24 @@ class Coordinator:
                 tool_evidence_path = ensure_raw(evidence_path)
                 hash_path = evidence_path
             except RuntimeError as e:
+                # Set the hard-abort flag so the main loop skips TSK steps
+                # and `_verify_completion` refuses to claim success. Without
+                # the flag we fall through to running mmls/fls on the raw
+                # .E01 bytes, which emits one cryptic libewf error per step.
+                self._disk_tools_unavailable = True
                 self.report.errors.append(
                     f"EWF auto-mount failed: {e}. TSK tools cannot read .E01 "
                     "directly — ensure /dev/fuse and SYS_ADMIN are available "
                     "in the container."
                 )
 
+        # Start a clean live dashboard file for this case.
+        reset_live_findings()
+
         # Initialize KB and check for prior case intelligence
         try:
             init_db()
-            prior_hits = check_known_iocs(evidence_path, exclude_case=self.case_id)
+            prior_hits = self._kb_check_logged(evidence_path)
             if prior_hits:
                 self.cross_case_hits = prior_hits
         except Exception:
@@ -991,12 +961,36 @@ class Coordinator:
 
         for step_index, step in enumerate(playbook):
             try:
+                # Skip TSK steps when ewfmount failed — running them against
+                # the raw .E01 would just emit libewf errors for each step.
+                if self._disk_tools_unavailable and step["tool"] in self._DISK_TOOLS:
+                    self.report.log_self_correction(
+                        step_name=step["name"],
+                        original_tool=step["tool"],
+                        original_args=step.get("args", {}),
+                        corrected_tool="<skipped>",
+                        corrected_args={},
+                        reason="ewfmount failed; skipping TSK steps — rerun with /dev/fuse + SYS_ADMIN",
+                        tier=3,
+                    )
+                    self._write_progress(step_index, step["name"], "skipped")
+                    continue
+
                 self._write_progress(step_index, step["name"], "in_progress")
 
                 result, tool_run_id = await self._run_step_with_retries(
                     step, step_index, tool_evidence_path, hash_path=hash_path,
                 )
                 stdout = result.get("stdout", "")
+                # After retries, the *actual* tool that ran may not be the
+                # playbook-declared one (e.g. tier-3 fell back to
+                # search_evidence_strings). Look it up from the last tool
+                # run record so we can route extraction correctly.
+                actual_tool = step["tool"]
+                for tr in reversed(self.report.tools_run):
+                    if tr.id == tool_run_id:
+                        actual_tool = tr.tool
+                        break
 
                 # Enrich with forensic domain knowledge (mirrors MCP path)
                 knowledge_key = step["tool"]
@@ -1056,7 +1050,7 @@ class Coordinator:
                     elif plugin in ("windows.netscan", "windows.netstat"):
                         new_findings = self._extract_findings_from_netscan(stdout, suspicious_pids, tool_run_id)
 
-                    elif plugin == "windows.malfind":
+                    elif plugin in ("windows.malfind", "windows.malware.malfind.Malfind"):
                         new_findings = self._extract_findings_from_malfind(stdout, tool_run_id)
 
                 elif step["tool"] == "disk_list_files":
@@ -1074,13 +1068,56 @@ class Coordinator:
                 elif step["tool"] == "timeline_filter":
                     new_findings = self._extract_findings_from_timeline(stdout, tool_run_id)
 
+                # Tier-3 fallback: when a structured plugin retry dropped us
+                # into `search_evidence_strings`, the raw grep output won't
+                # match any of the TSV extractors above. Emit a single
+                # UNCERTAIN "raw evidence" finding so the audit trail shows
+                # recovery produced *something* — rather than a
+                # self-correction followed by zero findings.
+                if (
+                    not new_findings
+                    and actual_tool == "search_evidence_strings"
+                    and stdout.strip()
+                ):
+                    original_plugin = step["args"].get("plugin", step["tool"])
+                    sample = "\n".join(stdout.strip().splitlines()[:10])
+                    new_findings = [Finding(
+                        title=f"Memory string fallback evidence for {original_plugin}",
+                        description=(
+                            f"Structured plugin {original_plugin} failed; tier-3 "
+                            f"string-search fallback surfaced raw matches. Low "
+                            f"confidence — these are grep hits, not parsed rows."
+                        ),
+                        confidence=Confidence.UNCERTAIN,
+                        tool_used="search_evidence_strings",
+                        tool_args={"original_plugin": original_plugin},
+                        raw_output=sample[:2000],
+                        mitre_attack=[],
+                    )]
+
                 for f in new_findings:
                     self.report.add_finding(f, tool_run_id=tool_run_id)
 
-                    # Live cross-case correlation on each finding
+                    # Stream finding to the live dashboard. Best-effort: a
+                    # broken dashboard must never abort an investigation.
+                    try:
+                        live_record_finding(
+                            title=f.title,
+                            confidence=f.confidence.value.upper(),
+                            observation=f.raw_output[:500] or f.description,
+                            interpretation=f.description + (
+                                f" MITRE: {', '.join(f.mitre_attack)}" if f.mitre_attack else ""
+                            ),
+                            tools_used=f.tool_used,
+                        )
+                    except Exception:
+                        pass
+
+                    # Live cross-case correlation on each finding — routed
+                    # through the audit-logged KB helper.
                     try:
                         text = f"{f.title} {f.description} {f.raw_output}"
-                        hits = check_known_iocs(text, exclude_case=self.case_id)
+                        hits = self._kb_check_logged(text)
                         for hit in hits:
                             f.supporting_findings.append(
                                 f"Cross-case: {hit['value']} ({hit['ioc_type']}) "

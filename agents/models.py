@@ -14,6 +14,8 @@ class EvidenceType(str, Enum):
     DISK = "disk"
     NETWORK = "network"
     TIMELINE = "timeline"
+    LOG = "log"
+    REGISTRY = "registry"
     UNKNOWN = "unknown"
 
 

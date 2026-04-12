@@ -5,8 +5,7 @@
 [![SIFT Tools](https://img.shields.io/badge/SIFT%20tools-200%2B-orange)](https://www.sans.org/tools/sift-workstation/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](https://python.org)
-[![WSL](https://img.shields.io/badge/WSL-recommended-blue)](https://learn.microsoft.com/en-us/windows/wsl/)
-[![Docker](https://img.shields.io/badge/docker-optional-lightgrey)](https://docker.com)
+[![Docker](https://img.shields.io/badge/docker-required-blue)](https://docker.com)
 
 An autonomous digital forensics and incident response (DFIR) agent. Reagent investigates memory dumps, disk images, network captures, and timelines through a custom MCP server that wraps 200+ SIFT Workstation tools with type-safe interfaces, forensic domain knowledge, and architectural security guardrails.
 
@@ -34,11 +33,11 @@ Built for the [SANS FIND EVIL! Hackathon 2026](https://findevil.devpost.com/) by
 
 ## How It Works
 
-Claude Code drives the investigation autonomously. A custom MCP server provides 30 forensic tools backed by the full [SANS SIFT Workstation](https://www.sans.org/tools/sift-workstation/) (200+ tools via WSL, with Docker as a fallback). Every tool response is enriched with domain knowledge (caveats, anomaly indicators, corroboration suggestions) from 17 forensic knowledge bases, so Claude interprets output with the context a senior analyst would have.
+Claude Code drives the investigation autonomously. A custom MCP server provides 30 forensic tools backed by the core [SANS SIFT Workstation](https://www.sans.org/tools/sift-workstation/) stack running inside a Docker container (Volatility 3, Sleuth Kit, Plaso, tshark, YARA, EWF tools, and more). Every tool response is enriched with domain knowledge (caveats, anomaly indicators, corroboration suggestions) from 17 forensic knowledge bases, so Claude interprets output with the context a senior analyst would have.
 
 ```
 Examiner                Claude Code              MCP Server          SIFT Workstation
-   |                        |                        |                 (WSL or Docker)
+   |                        |                        |                    (Docker)
    |-- "Investigate this" ->|                        |                      |
    |                        |-- detect evidence ---->|                      |
    |                        |   type & playbook      |                      |
@@ -94,9 +93,9 @@ graph TB
         AU["Audit Log<br/>JSONL + SHA-256"]
     end
 
-    subgraph sift ["SIFT Workstation (WSL or Docker)"]
-        EV["Evidence files<br/>read-only access"]
-        TOOLS["200+ forensic tools<br/>via cast + sift-saltstack"]
+    subgraph sift ["SIFT Stack (Docker container)"]
+        EV["Evidence files<br/>read-only mount"]
+        TOOLS["Core forensic tools<br/>Volatility 3, TSK, Plaso,<br/>tshark, YARA, EWF"]
     end
 
     FK["17 Forensic Knowledge Bases"]
@@ -120,16 +119,14 @@ Everything you need to go from zero to running forensic investigations.
 
 | Requirement | Required | Download |
 |-------------|----------|----------|
-| **Windows 10/11 with WSL2** | Recommended | Built into Windows ([enable WSL](https://learn.microsoft.com/en-us/windows/wsl/install)) |
+| **Docker Desktop** (or Docker Engine + Compose v2 on Linux) | Yes | [docker.com](https://www.docker.com/products/docker-desktop/) |
 | **Claude Code** | Yes | [claude.ai/claude-code](https://claude.ai/claude-code) (VS Code extension or CLI) |
 | **Git** | Yes | [git-scm.com](https://git-scm.com/downloads) |
-| **Python** | Yes (3.10+) | [python.org](https://python.org/downloads) |
-| **Docker Desktop** | Optional (fallback) | [docker.com](https://www.docker.com/products/docker-desktop/) |
 | **Node.js** | Optional (dashboard) | [nodejs.org](https://nodejs.org/) |
 
-> **Note**: You do NOT need to install any forensic tools manually. The setup script installs the full SANS SIFT Workstation automatically.
+> **Note**: You do NOT need to install any forensic tools manually. Volatility 3, Sleuth Kit, Plaso, tshark, YARA, EWF tools, and everything else ship inside the Docker image.
 
-### Step 1: Clone and Run Setup
+### Step 1: Clone and Build
 
 ```bash
 git clone https://github.com/swattyy/REAGENT.git
@@ -137,36 +134,21 @@ cd REAGENT
 bash setup.sh
 ```
 
-The setup script auto-detects your platform and chooses the best install method:
+`setup.sh` is a thin wrapper that:
 
-**On Windows (WSL mode — recommended):**
-1. Downloads the official Ubuntu 22.04 WSL rootfs from [cloud-images.ubuntu.com](https://cloud-images.ubuntu.com/wsl/jammy/current/) (~325 MB, cached after first run)
-2. Imports it as a **dedicated `REAGENT-SIFT` distro** via `wsl --import` — your other WSL distros are never touched
-3. Creates a `reagent` user inside non-interactively (passwordless sudo, set as default) — no PowerShell detour
-4. Installs [cast](https://github.com/ekristen/cast) + the full [SIFT Workstation](https://www.sans.org/tools/sift-workstation/) (200+ forensic tools) via `cast install teamdfir/sift-saltstack`
-5. Verifies all tools and writes `.mcp.json` with the right `WSL_DISTRO` / `WSL_USER` env vars
+1. Verifies Docker Desktop is installed and running
+2. Runs `docker compose build` to produce the `reagent-sift` image (~5–10 minutes the first time; cached after that)
+3. Runs the in-container healthcheck to verify Volatility, Sleuth Kit, Plaso, tshark, YARA, and EWF tools are all wired up
+4. Creates the host-side working directories (`test_data/`, `cases/`, `logs/`, `live/`)
 
-**Custom names** (if you'd rather use different identifiers):
+If you'd rather build by hand instead of using the wrapper:
+
 ```bash
-bash setup.sh --distro MY-SIFT --user analyst
+docker compose build
+docker compose run --rm --entrypoint /app/healthcheck.sh sift
 ```
 
-**On Linux (native mode):**
-- Expects SIFT already installed via `cast install teamdfir/sift-saltstack`
-- Installs Python dependencies and configures MCP server
-
-**Docker fallback** (any platform):
-```bash
-bash setup.sh --docker
-```
-Builds a Docker container with ~20 core forensic tools. Useful for CI/CD or environments without WSL.
-
-> **First install takes 15-20 minutes** (rootfs download + SIFT downloads 200+ tools). Subsequent runs detect existing installs and complete in seconds. The rootfs tarball is cached at `%LOCALAPPDATA%\Temp\reagent-jammy-rootfs.tar.gz`.
-
-**Uninstall** wipes everything cleanly with no leftovers:
-```bash
-wsl --unregister REAGENT-SIFT
-```
+**Uninstall** is `docker compose down && docker rmi reagent-sift` — nothing else is installed on the host.
 
 ### Step 2: Add Evidence Files
 
@@ -193,38 +175,38 @@ The MCP server connects automatically via `.mcp.json` — no manual server start
 ### Troubleshooting
 
 <details>
-<summary><b>Will this touch my existing Ubuntu WSL distro?</b></summary>
+<summary><b>Docker build fails</b></summary>
 
-No. Setup creates a brand-new dedicated distro called `REAGENT-SIFT` via `wsl --import` from a freshly-downloaded Ubuntu 22.04 cloud-image rootfs. Any `Ubuntu`, `Ubuntu-22.04`, `Debian`, etc. distros you already have are completely untouched. To verify after setup: `wsl -l -v` will show `REAGENT-SIFT` alongside your existing distros.
-</details>
-
-<details>
-<summary><b>Rootfs download fails</b></summary>
-
-The script downloads from `https://cloud-images.ubuntu.com/wsl/jammy/current/ubuntu-jammy-wsl-amd64-ubuntu22.04lts.rootfs.tar.gz` (~325 MB). If your network blocks it, download manually and place it at `%LOCALAPPDATA%\Temp\reagent-jammy-rootfs.tar.gz`, then re-run `bash setup.sh` — it'll detect the cached file.
-</details>
-
-<details>
-<summary><b>SIFT install has errors</b></summary>
-
-Some Salt states fail harmlessly (GUI packages, desktop tools not needed for headless DFIR). The script continues past these and verifies the tools that matter. Check `sift-install.log` for details.
+Check `docker-build.log` in the repo root — `setup.sh` redirects the full build output there. The most common failures are network-flakiness during the `apt-get` steps (rerun `bash setup.sh`) and the occasional buildkit snapshot race on Windows (`docker compose build` a second time clears it).
 </details>
 
 <details>
 <summary><b>sift-forensics MCP failed to connect</b></summary>
 
-1. Check that the distro is alive: `wsl -d REAGENT-SIFT -- echo ok`
-2. Verify tools exist: `wsl -d REAGENT-SIFT -- which vol fls yara`
-3. Confirm `.mcp.json` has `"WSL_DISTRO": "REAGENT-SIFT"` and `"WSL_USER": "reagent"`
-4. For Docker mode: make sure Docker Desktop is running
+1. Make sure Docker Desktop is running (`docker info` should succeed).
+2. Make sure the image exists: `docker image ls reagent-sift`. If not, run `docker compose build`.
+3. Confirm `.mcp.json` points at `docker compose run ...`. If you edited it, restore from git.
+4. Re-open Claude Code — it only re-reads `.mcp.json` on session start.
+</details>
+
+<details>
+<summary><b>Investigation can't find the evidence file</b></summary>
+
+If you're invoking the CLI from Git Bash on Windows, MSYS rewrites leading-slash paths — prefix with `MSYS_NO_PATHCONV=1`. Evidence paths inside the container always live under `/evidence/...` (the `./test_data` host directory is mounted read-only there).
+</details>
+
+<details>
+<summary><b>E01 disk images fail with "Unable to open source image"</b></summary>
+
+`docker-compose.yml` already ships `devices: [/dev/fuse]` and `cap_add: [SYS_ADMIN]` so `ewfmount` can expose E01 segments to Sleuth Kit. If this still fails, confirm Docker Desktop's WSL2 backend has FUSE support enabled (Settings → Resources → Advanced) and that the E01 file and all its segment files live under `./test_data/`.
 </details>
 
 <details>
 <summary><b>Start over from scratch</b></summary>
 
 ```bash
-wsl --unregister REAGENT-SIFT
-rm -f "$LOCALAPPDATA/Temp/reagent-jammy-rootfs.tar.gz"   # optional, forces re-download
+docker compose down
+docker rmi reagent-sift
 bash setup.sh
 ```
 </details>
@@ -233,13 +215,10 @@ bash setup.sh
 <summary><b>Tests fail</b></summary>
 
 ```bash
-python -m pytest tests/ -v
+docker compose run --rm --entrypoint python3 sift -m pytest tests/ -v
 ```
 
-All 113 tests should pass. If imports fail:
-```bash
-pip install -r requirements.txt
-```
+All 113 tests should pass inside the container. Running pytest on the host works too, but only if you've manually installed Python deps with `pip install -r requirements.txt`.
 </details>
 
 ---
@@ -248,11 +227,21 @@ pip install -r requirements.txt
 
 ### Run an Investigation
 
-Tell Claude Code to investigate your evidence:
+**Option A — Claude Code (recommended).** Open the `REAGENT` folder in VS Code with the [Claude Code extension](https://marketplace.visualstudio.com/items?itemName=anthropic.claude-code) installed. The MCP server connects automatically via `.mcp.json` — check with `/mcp` in Claude Code. Then tell Claude what to do:
 
 ```
 Investigate /evidence/memory.vmem for signs of compromise
 ```
+
+**Option B — direct CLI.** Skip Claude Code entirely and run the coordinator yourself:
+
+```bash
+MSYS_NO_PATHCONV=1 docker compose run --rm \
+  --entrypoint python3 sift \
+  -m agents.cli /evidence/memory.vmem --case MY-CASE-001
+```
+
+(Drop the `MSYS_NO_PATHCONV=1` on Linux/macOS — it's only needed inside Git Bash on Windows.)
 
 Claude will:
 1. Detect evidence type and select the appropriate playbook (memory, disk, network, or timeline)
@@ -351,7 +340,7 @@ Full reports: [`docs/investigation_report.md`](docs/investigation_report.md) | [
 
 | Category | Tools | Description |
 |----------|-------|-------------|
-| **Memory** | `volatility_run` | Any Volatility 3 plugin with CSV output (50% fewer tokens than JSON) |
+| **Memory** | `volatility_run` | Any Volatility 3 plugin. Defaults to Vol3's tab-separated text renderer so the coordinator's TSV extractors work; `csv`/`json` available on request. |
 | **Disk** | `disk_partitions`, `disk_list_files`, `disk_extract_file`, `disk_inode_info`, `disk_filesystem_info`, `disk_create_bodyfile` | Sleuth Kit: partition tables, file listing, extraction, inode metadata, timelines |
 | **Network** | `network_pcap_info`, `network_analyze_pcap`, `network_tshark_filter`, `network_dns_queries`, `network_http_hosts`, `network_connections_summary` | capinfos, Zeek logs, tshark filters, plus dedicated DNS/HTTP/connection analysis |
 | **Analysis** | `yara_scan`, `hash_evidence`, `extract_strings`, `search_evidence_strings`, `file_type`, `ewf_info`, `ewf_verify` | YARA scanning, SHA-256 hashing, string extraction, file identification, E01 support |
@@ -547,9 +536,10 @@ REAGENT/
 ├── tests/                     # 113 tests across 8 files
 ├── logs/                      # Structured JSONL audit logs
 │
-├── Dockerfile                 # Docker fallback (core SIFT tools)
-├── healthcheck.sh             # Tool verification script
-├── setup.sh                   # One-command setup (WSL + SIFT, Docker fallback)
+├── Dockerfile                 # Ubuntu 22.04 + core SIFT toolkit (primary runtime)
+├── docker-compose.yml         # Volumes, FUSE device, SYS_ADMIN cap for ewfmount
+├── healthcheck.sh             # In-container tool verification script
+├── setup.sh                   # One-command `docker compose build` wrapper
 ├── new-case.sh                # Case directory scaffolding
 ├── .mcp.json                  # Claude Code MCP server configuration
 └── requirements.txt           # Python dependencies

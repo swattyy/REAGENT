@@ -275,25 +275,36 @@
 
   <!-- Col 2: MCP Zone -->
   <div class="zone zone-mcp">
-    <span class="zone-label">MCP Server (Host)</span>
+    <span class="zone-label">Shared Dispatch + Guardrails (Host)</span>
     <div class="comp">
       <div class="comp-name">
         <span class="icon" style="background: linear-gradient(135deg, #10b981, #059669);">M</span>
-        MCP Server (FastMCP)
+        MCP Server + Coordinator
       </div>
       <div class="comp-detail">
-        <em>mcp_server/server.py</em> — 20+ tools<br>
-        Type-safe schemas, structured parsing<br>
-        Input validation & sanitization
+        <em>mcp_server/server.py</em> (LLM-driven tools)<br>
+        <em>agents/coordinator.py</em> (playbook-driven)<br>
+        Both consumers share the same dispatch layer
+      </div>
+    </div>
+    <div class="comp">
+      <div class="comp-name">
+        <span class="icon" style="background: linear-gradient(135deg, #10b981, #059669);">T</span>
+        Tool Dispatch + Live Emitter
+      </div>
+      <div class="comp-detail">
+        <em>core/tool_dispatch.py</em> — one run_tool surface<br>
+        <em>core/live_emitter.py</em> — shared findings sink<br>
+        Unified flags (e.g. Volatility argv) for both paths
       </div>
     </div>
     <div class="comp">
       <div class="comp-name">
         <span class="icon" style="background: linear-gradient(135deg, #10b981, #059669);">G</span>
-        Guardrails Engine
+        Guardrails Engine <span style="font-size:10px;opacity:0.7;">(ARCH BOUNDARY)</span>
       </div>
       <div class="comp-detail">
-        <em>mcp_server/guardrails.py</em>
+        <em>mcp_server/guardrails.py</em> — single choke point for safe_exec
         <div style="display:flex;flex-wrap:wrap;gap:2px;margin-top:4px;">
           <span class="guardrail guardrail-arch">CMD ALLOWLIST</span>
           <span class="guardrail guardrail-arch">NO SHELL</span>

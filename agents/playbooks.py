@@ -41,7 +41,7 @@ MEMORY_PLAYBOOK = [
     {
         "name": "Detect injected code",
         "tool": "volatility_run",
-        "args": {"plugin": "windows.malfind"},
+        "args": {"plugin": "windows.malware.malfind.Malfind"},
         "purpose": "Find processes with injected executable code",
         "on_finding": "high-confidence malware indicator",
         "on_empty": "good sign but not conclusive",
@@ -205,9 +205,75 @@ TIMELINE_PLAYBOOK = [
 ]
 
 
+EVTX_PLAYBOOK = [
+    {
+        "name": "Parse event log to CSV",
+        "tool": "log_evtx_parse",
+        "args": {},
+        "purpose": "Dump all records of an .evtx file into a structured CSV for review",
+        "on_finding": "continue with filtered views",
+        "on_empty": "abort",
+    },
+    {
+        "name": "Look for Sysmon process-create events",
+        "tool": "log_evtx_parse",
+        "args": {"output_dir": "./reports/evtx/sysmon"},
+        "purpose": "Parse Sysmon Event ID 1 events for process-create telemetry",
+        "on_finding": "flag LOLBins, temp-dir launches, unusual parents",
+        "on_empty": "continue",
+    },
+    {
+        "name": "Look for logon / authentication events",
+        "tool": "log_evtx_parse",
+        "args": {"output_dir": "./reports/evtx/logon"},
+        "purpose": "Parse Security.evtx for logon (4624/4625) and privilege-use events",
+        "on_finding": "flag failed logons, RDP/lateral logons, explicit-cred logons",
+        "on_empty": "continue",
+    },
+    {
+        "name": "Look for PowerShell script-block events",
+        "tool": "log_evtx_parse",
+        "args": {"output_dir": "./reports/evtx/powershell"},
+        "purpose": "Parse Microsoft-Windows-PowerShell/Operational for EID 4104 script blocks",
+        "on_finding": "flag encoded commands, IEX download cradles, AMSI bypass patterns",
+        "on_empty": "continue",
+    },
+]
+
+
+REGISTRY_PLAYBOOK = [
+    {
+        "name": "RegRipper autodetect profile",
+        "tool": "registry_rip",
+        "args": {"profile": "system"},
+        "purpose": "Run the RegRipper system profile against the hive",
+        "on_finding": "review services/Run keys for persistence",
+        "on_empty": "self-correct",
+    },
+    {
+        "name": "RegRipper software profile",
+        "tool": "registry_rip",
+        "args": {"profile": "software"},
+        "purpose": "Extract software-installed, uninstall, Run/RunOnce, autostart data",
+        "on_finding": "flag unsigned binaries, suspicious install paths",
+        "on_empty": "continue",
+    },
+    {
+        "name": "RegRipper ntuser profile",
+        "tool": "registry_rip",
+        "args": {"profile": "ntuser"},
+        "purpose": "Extract per-user MRU, UserAssist, TypedPaths, RecentDocs",
+        "on_finding": "flag execution artifacts in user hives",
+        "on_empty": "continue",
+    },
+]
+
+
 PLAYBOOKS = {
     "memory": MEMORY_PLAYBOOK,
     "disk": DISK_PLAYBOOK,
     "network": NETWORK_PLAYBOOK,
     "timeline": TIMELINE_PLAYBOOK,
+    "log": EVTX_PLAYBOOK,
+    "registry": REGISTRY_PLAYBOOK,
 }

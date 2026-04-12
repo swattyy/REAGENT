@@ -1,111 +1,95 @@
 # Setup Guide — Reagent
 
-## Getting Started
+> Quick-start walkthrough. The [project README](../README.md) has the detailed version.
 
-### What You Need
-- **Docker Desktop** — [download here](https://www.docker.com/products/docker-desktop/)
-- **Claude Code** — through VS Code extension or the Claude Code CLI
-  - You can also use the Claude Code CLI: `npm install -g @anthropic-ai/claude-code`
+## What You Need
 
-### Step 1: Clone and Build
+- **Docker Desktop** — [download here](https://www.docker.com/products/docker-desktop/). Docker Compose v2 must be available (bundled with recent Docker Desktop and `docker-ce` builds).
+- **Git** — to clone the repo.
+
+That's it. No host Python install, no WSL distro, no SIFT install. All forensic tools (Volatility 3, Sleuth Kit, Plaso, tshark, YARA, EWF tools) live inside the Docker image.
+
+## Step 1: Clone and Build
 
 ```bash
 git clone https://github.com/swattyy/REAGENT.git
 cd REAGENT
-
-# Build the Docker container (installs all forensic tools)
-docker compose up -d
-
-# Verify it's running
-docker ps
-# Should show a container with image "reagent-sift"
+bash setup.sh
 ```
 
-### Step 2: Get Evidence Files
+`setup.sh` runs `docker compose build`, verifies the image with an in-container healthcheck, and creates the host directories (`test_data/`, `cases/`, `logs/`, `live/`). First build takes ~5–10 minutes; subsequent builds are cached.
 
-Download the SRL-2018 case data from the hackathon shared folder:
-- URL: https://sansorg.egnyte.com/fl/HhH7crTYT4JK
-- Download `base-file-memory.7z` from the HACKATHON-2026 folder
-- Extract it to `test_data/base-file-memory.img`
+To do it by hand:
 
 ```bash
-# After extracting, verify the file is there
-ls -la test_data/base-file-memory.img
-# Should be ~2GB
+docker compose build
+docker compose run --rm --entrypoint /app/healthcheck.sh sift
+mkdir -p test_data cases logs live
 ```
 
-The Docker container mounts `test_data/` as `/evidence/` (read-only).
+## Step 2: Drop Evidence in `test_data/`
 
-### Step 3: Open in Claude Code
+```
+test_data/
+├── memory.vmem          # .vmem, .raw, .dmp, .lime, .mem, .img
+├── disk.E01             # .E01, .dd, .img, .vhd, .vmdk
+├── capture.pcap         # .pcap, .pcapng
+└── timeline.plaso
+```
 
-Open the project in VS Code (or any editor with Claude Code):
+Sample SANS FIND EVIL! case data: <https://sansorg.egnyte.com/fl/HhH7crTYT4JK> (HACKATHON-2026 folder).
+
+Inside the container this directory is mounted read-only at `/evidence/`, so refer to files as `/evidence/<name>` when you kick off an investigation.
+
+## Step 3: Run an Investigation
+
+**Option A — Claude Code (recommended).** Open the repo in VS Code with the Claude Code extension installed. The MCP server auto-connects via `.mcp.json` (which invokes the server inside the container via `docker compose run`). Confirm with `/mcp` — you should see `sift-forensics` listed. Then:
+
+```
+Investigate /evidence/memory.vmem for signs of compromise
+```
+
+**Option B — direct CLI.** Skip Claude Code and run the coordinator yourself:
 
 ```bash
-code .
-# or
-claude  # if using CLI
+MSYS_NO_PATHCONV=1 docker compose run --rm \
+  --entrypoint python3 sift \
+  -m agents.cli /evidence/memory.vmem --case MY-CASE-001
 ```
 
-The MCP server should connect automatically (configured in `.mcp.json`).
+Drop `MSYS_NO_PATHCONV=1` on Linux/macOS — it's only needed on Windows Git Bash to stop MSYS from mangling `/evidence/...` into `C:\Program Files\Git\evidence\...`.
 
-### Step 4: Run an Investigation
-
-In Claude Code, just say:
-
-```
-Investigate /evidence/base-file-memory.img for signs of compromise
-```
-
-Claude will autonomously run Volatility plugins, search for IOCs, decode payloads, and build a report.
-
-### Step 5: Headless Mode (Optional)
-
-If you want to run the standalone LLM agent without Claude Code:
-
-```bash
-# Create .env with an OpenRouter API key
-echo "OPENROUTER_API_KEY=your-key-here" > .env
-
-# Run with Nemotron 120B (free)
-python -m agents.investigator /evidence/base-file-memory.img --case CASE-001
-```
-
-Results are saved to `cases/CASE-001/`.
-
----
+Results land in `cases/MY-CASE-001/` on the host (mounted to `/app/cases/` inside the container).
 
 ## What's in the Repo
 
 | Directory | What's There |
 |-----------|-------------|
-| `mcp_server/` | The MCP server that wraps SIFT tools with guardrails |
-| `agents/` | Investigation agents (tools, prompts, knowledge base) |
-| `core/` | Evidence detection, self-correction, report generation |
-| `yara_rules/` | Custom YARA rules (16 rules across 2 cases, all validated) |
-| `docs/` | Investigation report, architecture plans |
-| `tests/` | 48 tests covering all modules |
-| `test_data/` | Evidence files (gitignored — download separately) |
-| `cases/` | Investigation output (auto-generated) |
+| `mcp_server/` | MCP server wrapping SIFT tools + architectural guardrails |
+| `agents/` | Coordinator, playbooks, forensic knowledge enrichment, CLI |
+| `core/` | Evidence detection, tool dispatch, self-correction, live emitter, report generation, KB |
+| `yara_rules/` | Custom YARA rules (16 across 2 cases) |
+| `docs/` | Investigation reports, architecture, accuracy report, bypass testing |
+| `tests/` | 113 tests across guardrails, coordinator, models, evidence, FK, KB, sessions |
+| `test_data/` | Evidence files (gitignored — drop your own in) |
+| `cases/` | Investigation output (auto-generated per case) |
 
 ## Key Files to Read
 
-1. **`docs/investigation_report.md`** — Full investigation report from the SRL-2018 case. This is what the agent produces.
-2. **`mcp_server/guardrails.py`** — The architectural security layer. Every tool call goes through here.
-3. **`agents/prompts.py`** — The investigation methodology that guides Claude's reasoning.
-4. **`yara_rules/`** — 16 custom YARA rules across 2 cases (9 for SRL-2018, 7 for nromanoff), all matched.
+1. **`docs/investigation_report.md`** — Full SRL-2018 case writeup, representative of what the agent produces end-to-end.
+2. **`mcp_server/guardrails.py`** — The architectural security layer. Every forensic tool call flows through `safe_exec`.
+3. **`agents/playbooks.py`** — Memory / disk / network / timeline / log / registry workflows that drive the coordinator.
+4. **`agents/coordinator.py`** — Playbook execution, three-tier self-correction, completion verification.
+5. **`yara_rules/`** — 16 custom YARA rules matched across two case corpora.
 
 ## Troubleshooting
 
-**"No such container"**: The Docker container name might differ. Check with `docker ps` and set:
-```bash
-export SIFT_DOCKER_CONTAINER=your-container-name
-```
+**`.mcp.json` "failed to connect"**: Docker Desktop isn't running, or the image hasn't been built. Run `docker info` to confirm the daemon is up, then `docker image ls reagent-sift` to confirm the image exists. If missing, `docker compose build`.
 
-**MCP tools not connecting**: Make sure Docker is running and the container is up:
-```bash
-docker compose up -d
-```
+**Evidence file "not found" from Git Bash**: MSYS path mangling. Prefix every command with `MSYS_NO_PATHCONV=1`.
 
-**Volatility returns empty**: Some plugins (pslist, cmdline, dlllist) return empty for certain memory images. This is a known Vol3 issue. Use psscan instead of pslist — it uses pool scanning which is more reliable.
+**`windows.pslist` / `windows.cmdline` return empty**: Known Volatility 3 quirk on some memory builds. Self-correction kicks in automatically and falls back to `psscan` (pool scanning) — you'll see the tier-2 retry in the report.
 
-**Windows Defender alerts**: The evidence files contain malware strings. Add the project folder to Defender exclusions (standard practice for forensic workstations).
+**E01 image fails with "Unable to open source image(s)"**: Confirm the E01 file and all its segment files (`.E01`, `.E02`, …) live under `test_data/`. Docker Compose already wires `/dev/fuse` and `SYS_ADMIN`, so FUSE `ewfmount` works automatically.
+
+**Windows Defender alerts on evidence files**: Evidence memory dumps contain malware strings. Add your `test_data/` folder to Defender exclusions (standard forensic-workstation practice).

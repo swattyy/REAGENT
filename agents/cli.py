@@ -16,30 +16,27 @@ from core.report import to_json, to_text
 
 
 def normalize_evidence_path(path: str) -> str:
-    """Normalize Windows-style paths to WSL /mnt/c/... format.
+    """Undo Git Bash MSYS path mangling.
 
-    The agent's tools run inside WSL via wsl.exe, so any Windows-style
-    path passed on the command line needs to be translated. Examples:
-        C:\\Users\\foo\\bar.img      → /mnt/c/Users/foo/bar.img
-        C:/Users/foo/bar.img        → /mnt/c/Users/foo/bar.img
-        /mnt/c/Users/foo/bar.img    → unchanged
-        /home/user/bar.img          → unchanged
+    REAGENT runs everything inside the Docker container, so evidence paths
+    should always be container-absolute (e.g. ``/evidence/foo.img``). On
+    Windows, Git Bash's MSYS layer rewrites any leading-slash argument to
+    ``C:\\Program Files\\Git\\<original>`` before Python sees it, which
+    breaks the path. Prefixing the command with ``MSYS_NO_PATHCONV=1`` is
+    the canonical fix, but this function also strips the prefix defensively
+    so a user who forgot the env var still gets a working invocation.
 
-    Also strips Git Bash's MSYS auto-prepended root (e.g. when bash sees
-    /mnt/c/... it sometimes munges it to C:/Program Files/Git/mnt/c/...).
+    Examples:
+        /evidence/foo.img                              → unchanged
+        C:/Program Files/Git/evidence/foo.img          → /evidence/foo.img
+        C:\\Program Files\\Git\\evidence\\foo.img      → /evidence/foo.img
     """
-    # Strip MSYS prefix if present
-    msys_prefix = re.match(r"^[A-Za-z]:[/\\]Program Files[/\\]Git[/\\](mnt[/\\].*)$", path)
+    msys_prefix = re.match(
+        r"^[A-Za-z]:[/\\]Program Files[/\\]Git[/\\](.*)$",
+        path,
+    )
     if msys_prefix:
-        path = "/" + msys_prefix.group(1).replace("\\", "/")
-
-    # Windows drive letter → /mnt/<lowercase>/
-    drive_match = re.match(r"^([A-Za-z]):[/\\](.*)$", path)
-    if drive_match:
-        drive = drive_match.group(1).lower()
-        rest = drive_match.group(2).replace("\\", "/")
-        return f"/mnt/{drive}/{rest}"
-
+        return "/" + msys_prefix.group(1).replace("\\", "/")
     return path
 
 

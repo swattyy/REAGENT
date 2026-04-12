@@ -77,6 +77,11 @@ ALTERNATIVE_APPROACHES: dict[str, dict] = {
         "args": {"pattern": "MZ|This program cannot", "regex": False, "encoding": "ascii"},
         "reason": "Malfind failed; searching for PE header signatures in memory",
     },
+    "windows.malware.malfind.Malfind": {
+        "tool": "search_evidence_strings",
+        "args": {"pattern": "MZ|This program cannot", "regex": False, "encoding": "ascii"},
+        "reason": "Malfind failed; searching for PE header signatures in memory",
+    },
     "windows.dlllist": {
         "tool": "search_evidence_strings",
         "args": {"pattern": r"\.dll", "regex": True, "encoding": "unicode"},
