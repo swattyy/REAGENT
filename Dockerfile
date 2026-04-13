@@ -166,6 +166,7 @@ RUN pip3 install --no-cache-dir -r requirements.txt
 COPY mcp_server/ ./mcp_server/
 COPY agents/ ./agents/
 COPY core/ ./core/
+COPY tests/ ./tests/
 
 # Evidence mount point (read-only at runtime) and output dirs
 RUN mkdir -p /evidence /cases /tmp/sift-output

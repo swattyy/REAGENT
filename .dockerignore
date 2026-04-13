@@ -12,6 +12,8 @@ live
 reports
 docs
 tests
+!tests/
+!tests/**
 *.md
 !requirements.txt
 .env

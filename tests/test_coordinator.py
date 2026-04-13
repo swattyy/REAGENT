@@ -275,3 +275,31 @@ class TestCompletionPromise:
         is_complete, issues = c._verify_completion(playbook)
         assert not is_complete
         assert any("step2" in i for i in issues)
+
+    def test_verify_completion_zero_findings_with_useful_output_is_complete(self):
+        c = Coordinator(case_id="TEST-001")
+        playbook = [
+            {"name": "step1", "tool": "t1", "args": {}, "on_empty": "continue"},
+            {"name": "step2", "tool": "t2", "args": {}, "on_empty": "continue"},
+            {"name": "step3", "tool": "t3", "args": {}, "on_empty": "continue"},
+        ]
+        for i in range(3):
+            c.report.log_tool_run(tool=f"t{i + 1}", args={}, result_summary="rc=0, stdout_len=128", step_index=i)
+
+        is_complete, issues = c._verify_completion(playbook)
+        assert is_complete
+        assert issues == []
+
+    def test_verify_completion_zero_findings_with_no_output_is_incomplete(self):
+        c = Coordinator(case_id="TEST-001")
+        playbook = [
+            {"name": "step1", "tool": "t1", "args": {}, "on_empty": "continue"},
+            {"name": "step2", "tool": "t2", "args": {}, "on_empty": "continue"},
+            {"name": "step3", "tool": "t3", "args": {}, "on_empty": "continue"},
+        ]
+        for i in range(3):
+            c.report.log_tool_run(tool=f"t{i + 1}", args={}, result_summary="rc=0, stdout_len=0", step_index=i)
+
+        is_complete, issues = c._verify_completion(playbook)
+        assert not is_complete
+        assert any("No analyzable tool output" in issue for issue in issues)

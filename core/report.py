@@ -5,6 +5,7 @@ dashboard-format case JSON (for PDF generation via report_pdf).
 """
 from __future__ import annotations
 
+import os
 import re
 from datetime import timezone
 from typing import Any
@@ -52,6 +53,12 @@ def to_text(
     lines.append(f"  Self-corrections: {summary['self_corrections']}")
     lines.append(f"  Errors:           {summary['errors']}")
     lines.append("")
+
+    if not report.findings and not report.errors:
+        lines.append("ASSESSMENT")
+        lines.append("  No suspicious findings were extracted from the evidence.")
+        lines.append("  All planned investigation steps completed; the capture may be benign.")
+        lines.append("")
 
     # Cross-case intelligence
     if cross_case_hits:
@@ -135,6 +142,32 @@ def to_text(
     lines.append(f"{'=' * 60}")
     lines.append("END OF REPORT")
     return "\n".join(lines)
+
+
+def write_case_artifacts(
+    report: InvestigationReport,
+    case_dir: str,
+    cross_case_hits: list[dict] | None = None,
+    kb_summary: dict | None = None,
+) -> dict[str, str]:
+    """Persist the standard CLI artifacts for a completed investigation."""
+    os.makedirs(case_dir, exist_ok=True)
+
+    report_json_path = os.path.join(case_dir, "report.json")
+    report_text_path = os.path.join(case_dir, "report.txt")
+
+    with open(report_json_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(to_json(report))
+        f.write("\n")
+
+    with open(report_text_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(to_text(report, cross_case_hits=cross_case_hits, kb_summary=kb_summary))
+        f.write("\n")
+
+    return {
+        "report_json": report_json_path,
+        "report_text": report_text_path,
+    }
 
 
 # ── Conversion: InvestigationReport → dashboard case JSON ──

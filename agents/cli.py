@@ -8,11 +8,12 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import os
 import re
 import sys
 
 from agents.coordinator import Coordinator
-from core.report import to_json, to_text
+from core.report import to_json, to_text, write_case_artifacts
 
 
 def normalize_evidence_path(path: str) -> str:
@@ -50,6 +51,12 @@ async def main(evidence_path: str, case_id: str, output_format: str) -> None:
     print()
 
     report = await coordinator.investigate(evidence_path)
+    write_case_artifacts(
+        report,
+        os.path.join("cases", case_id),
+        cross_case_hits=coordinator.cross_case_hits,
+        kb_summary=coordinator.kb_summary,
+    )
 
     if output_format == "json":
         print(to_json(report))
