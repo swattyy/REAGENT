@@ -184,7 +184,6 @@ RUN apt-get clean && \
     rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/* /root/.cache/pip
 
 # ── Environment ──────────────────────────────────────────────────────────
-ENV SIFT_WSL_EXEC=false
 ENV AUDIT_LOG_DIR=/app/logs
 ENV VOL_PATH=/usr/local/bin/vol
 

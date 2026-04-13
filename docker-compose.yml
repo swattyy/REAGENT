@@ -14,7 +14,6 @@ services:
     environment:
       - AUDIT_LOG_DIR=/app/logs
       - VOL_PATH=/usr/local/bin/vol
-      - SIFT_WSL_EXEC=false
     read_only: false
     # FUSE access is required for ewfmount, which exposes E01 evidence as a
     # raw image so TSK tools (mmls/fls/icat) can read it. Ubuntu's sleuthkit

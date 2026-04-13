@@ -26,7 +26,6 @@ from pathlib import Path, PurePosixPath
 # ---------------------------------------------------------------------------
 # COMMAND ALLOWLIST — only these binaries can be executed
 # ---------------------------------------------------------------------------
-# Resolve vol path — Docker: /usr/local/bin/vol, WSL: ~/.local/bin/vol
 _VOL_PATH = os.environ.get("VOL_PATH", "/usr/local/bin/vol")
 
 ALLOWED_COMMANDS: dict[str, str] = {
@@ -175,7 +174,6 @@ def validate_evidence_path(path: str) -> str:
 
     This is for INPUT paths (evidence files the tools read).
     """
-    # Resolve to absolute on the WSL filesystem
     resolved = str(PurePosixPath(path))
 
     # Check it falls within at least one allowed evidence dir
@@ -397,7 +395,6 @@ async def safe_exec(
     args: list[str],
     timeout: int = 300,
     evidence_files: list[str] | None = None,
-    wsl_exec: bool | None = None,
 ) -> dict:
     """Execute a forensic tool with full architectural guardrails.
 
@@ -413,33 +410,15 @@ async def safe_exec(
         args: List of arguments (validated against injection patterns)
         timeout: Max execution time in seconds (default 300 = 5 min)
         evidence_files: Optional list of evidence file paths to hash before execution
-        wsl_exec: If True, execute via 'wsl' command (Windows -> WSL2 bridge).
-            If None (default), resolved from SIFT_WSL_EXEC env var. This lets
-            the Docker image set SIFT_WSL_EXEC=false to run tools directly as
-            native Linux binaries, while the Windows dev environment keeps
-            the WSL2 bridge as the default.
 
     Returns:
         dict with: stdout, stderr, return_code, command, duration_ms, evidence_hashes
     """
     audit = get_audit_logger()
 
-    # Resolve wsl_exec from env if caller didn't pin it. Explicit True/False
-    # from the caller still wins — this only applies to the default path.
-    # REAGENT is Docker-only now, so the default is False (run subprocess
-    # directly inside the container). The legacy WSL routing code below
-    # remains reachable for opt-in local experimentation, but is not
-    # exercised in the submission pipeline.
-    if wsl_exec is None:
-        wsl_exec = os.environ.get("SIFT_WSL_EXEC", "false").strip().lower() == "true"
-
-    # Step 1: Validate command
     binary = validate_command(command)
-
-    # Step 2: Validate arguments
     safe_args = validate_arguments(args)
 
-    # Step 3: Hash evidence files before execution (integrity check)
     evidence_hashes = {}
     if evidence_files:
         for ef in evidence_files:
@@ -447,25 +426,7 @@ async def safe_exec(
             if file_hash:
                 evidence_hashes[ef] = file_hash
 
-    # Step 4: Build command list (NO shell=True, EVER)
-    if wsl_exec:
-        # Use env to get a clean environment inside WSL, avoiding
-        # Windows PATH pollution (spaces/parens in paths break bash).
-        # Set a minimal PATH that includes where SIFT tools live.
-        # Distro and user are configurable via env vars (set by setup.sh
-        # in .mcp.json) so a custom --distro / --user pair works end-to-end.
-        distro = os.environ.get("WSL_DISTRO", "REAGENT-SIFT")
-        wsl_user = os.environ.get("WSL_USER", "reagent")
-        clean_path = (
-            f"/opt/zeek/bin:/home/{wsl_user}/.local/bin:"
-            "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-        )
-        cmd_list = [
-            "wsl", "-d", distro, "--",
-            "env", f"PATH={clean_path}", binary,
-        ] + safe_args
-    else:
-        cmd_list = [binary] + safe_args
+    cmd_list = [binary] + safe_args
 
     # Step 5: Execute with timeout
     start_time = time.monotonic()
@@ -523,9 +484,6 @@ async def safe_exec(
     except FileNotFoundError:
         duration_ms = (time.monotonic() - start_time) * 1000
         error_msg = f"Binary not found: {binary}"
-        if wsl_exec:
-            _distro = os.environ.get("WSL_DISTRO", "REAGENT-SIFT")
-            error_msg += f" (via WSL2 — is the '{_distro}' distro installed and SIFT set up? Run: bash setup.sh)"
         audit.log_tool_call(
             command=command,
             args=safe_args,

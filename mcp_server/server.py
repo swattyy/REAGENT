@@ -45,14 +45,6 @@ mcp = FastMCP(
     ),
 )
 
-# Legacy flag from the dual WSL/Docker era. REAGENT is now Docker-only; the
-# default is `false` so the server runs tools directly as subprocess calls
-# inside the container. docker-compose.yml pins SIFT_WSL_EXEC=false explicitly.
-# Kept as an env knob only so the flag can still be flipped for local WSL
-# experimentation without a code change.
-WSL_EXEC = os.environ.get("SIFT_WSL_EXEC", "false").lower() == "true"
-
-
 def _enrich_result(result: dict, tool_key: str) -> dict:
     """Attach forensic domain knowledge to a tool result.
 
@@ -123,7 +115,6 @@ async def volatility_run(
         args,
         timeout=600,
         evidence_files=[memory_dump],
-        wsl_exec=WSL_EXEC,
     )
 
     # Parse JSON output if possible
@@ -153,7 +144,6 @@ async def disk_partitions(
         "mmls",
         [image_path],
         evidence_files=[image_path],
-        wsl_exec=WSL_EXEC,
     )
     return _enrich_result(result, "disk_partitions")
 
@@ -184,7 +174,6 @@ async def disk_list_files(
         "fls",
         args,
         evidence_files=[image_path],
-        wsl_exec=WSL_EXEC,
     )
     return _enrich_result(truncate_output(result), "disk_list_files")
 
@@ -203,7 +192,6 @@ async def disk_extract_file(
         "icat",
         ["-o", str(offset), image_path, inode],
         evidence_files=[image_path],
-        wsl_exec=WSL_EXEC,
     )
     return truncate_output(result)
 
@@ -222,7 +210,6 @@ async def disk_inode_info(
         "istat",
         ["-o", str(offset), image_path, inode],
         evidence_files=[image_path],
-        wsl_exec=WSL_EXEC,
     )
     return result
 
@@ -240,7 +227,6 @@ async def disk_filesystem_info(
         "fsstat",
         ["-o", str(offset), image_path],
         evidence_files=[image_path],
-        wsl_exec=WSL_EXEC,
     )
     return result
 
@@ -260,7 +246,6 @@ async def disk_create_bodyfile(
         ["-o", str(offset), "-r", "-m", mount_point, image_path],
         evidence_files=[image_path],
         timeout=600,
-        wsl_exec=WSL_EXEC,
     )
     return truncate_output(result)
 
@@ -280,7 +265,6 @@ async def timeline_info(
     result = await safe_exec(
         "pinfo.py",
         [plaso_file],
-        wsl_exec=WSL_EXEC,
     )
     return result
 
@@ -305,7 +289,6 @@ async def timeline_filter(
         "psort.py",
         args,
         timeout=600,
-        wsl_exec=WSL_EXEC,
     )
 
     return truncate_output(result)
@@ -334,7 +317,6 @@ async def network_analyze_pcap(
         args,
         timeout=600,
         evidence_files=[pcap_path],
-        wsl_exec=WSL_EXEC,
     )
     return result
 
@@ -351,7 +333,6 @@ async def network_pcap_info(
         "capinfos",
         [pcap_path],
         evidence_files=[pcap_path],
-        wsl_exec=WSL_EXEC,
     )
     return _enrich_result(result, "network_pcap_info")
 
@@ -377,7 +358,6 @@ async def network_tshark_filter(
         "tshark",
         args,
         evidence_files=[pcap_path],
-        wsl_exec=WSL_EXEC,
     )
     return _enrich_result(truncate_output(result), "network_tshark_filter")
 
@@ -411,7 +391,6 @@ async def network_dns_queries(
     result = await safe_exec(
         "tshark", args,
         evidence_files=[pcap_path],
-        wsl_exec=WSL_EXEC,
     )
     return _enrich_result(truncate_output(result), "network_dns_queries")
 
@@ -444,7 +423,6 @@ async def network_http_hosts(
     result = await safe_exec(
         "tshark", args,
         evidence_files=[pcap_path],
-        wsl_exec=WSL_EXEC,
     )
     return _enrich_result(truncate_output(result), "network_http_hosts")
 
@@ -471,7 +449,6 @@ async def network_connections_summary(
         "tshark", args,
         evidence_files=[pcap_path],
         timeout=300,
-        wsl_exec=WSL_EXEC,
     )
     return _enrich_result(truncate_output(result), "network_connections_summary")
 
@@ -496,7 +473,6 @@ async def yara_scan(
         "yara",
         args,
         timeout=600,
-        wsl_exec=WSL_EXEC,
     )
     return _enrich_result(result, "yara_scan")
 
@@ -577,8 +553,7 @@ async def search_evidence_strings(
                 grep_args,
                 timeout=300,
                 evidence_files=[file_path],
-                wsl_exec=WSL_EXEC,
-            )
+                    )
         except ValueError:
             # Guardrails may block the pattern if it contains |, etc.
             # Fall back to running strings and filtering in Python.
@@ -600,8 +575,7 @@ async def search_evidence_strings(
             strings_args,
             timeout=600,
             evidence_files=[file_path],
-            wsl_exec=WSL_EXEC,
-        )
+            )
 
         if result["return_code"] != 0:
             return []
@@ -665,7 +639,6 @@ async def hash_evidence(
         cmd_map[algorithm],
         [file_path],
         evidence_files=[file_path],
-        wsl_exec=WSL_EXEC,
     )
     return _enrich_result(result, "hash_evidence")
 
@@ -682,7 +655,6 @@ async def file_type(
     result = await safe_exec(
         "file",
         [file_path],
-        wsl_exec=WSL_EXEC,
     )
     return result
 
@@ -705,7 +677,6 @@ async def extract_strings(
         "strings",
         args,
         evidence_files=[file_path],
-        wsl_exec=WSL_EXEC,
     )
     return _enrich_result(truncate_output(result), "extract_strings")
 
@@ -723,7 +694,6 @@ async def ewf_info(
         "ewfinfo",
         [image_path],
         evidence_files=[image_path],
-        wsl_exec=WSL_EXEC,
     )
     return result
 
@@ -741,7 +711,6 @@ async def ewf_verify(
         [image_path],
         evidence_files=[image_path],
         timeout=1800,  # Can take a long time for large images
-        wsl_exec=WSL_EXEC,
     )
     return result
 
