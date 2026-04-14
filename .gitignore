@@ -50,6 +50,7 @@ knowledge.db
 logs/*.log
 logs/*.json
 logs/*.jsonl
+docker-build.log
 
 # Reports (generated per-investigation)
 reports/DFIR_Report_*.pdf

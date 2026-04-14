@@ -489,7 +489,7 @@ cd dashboard && npm run dev     # React UI at http://localhost:5173
 python live/server.py            # WebSocket server (port 8800/8801)
 ```
 
-The dashboard shows tool calls as they execute, findings as they're identified, MITRE ATT&CK technique coverage lighting up in real time, and an attack chain progression tracker. Tool call events flow from the audit log (written by guardrails on every `safe_exec`). Finding events are emitted by Claude Code via the `emit_finding` MCP tool.
+The dashboard shows tool calls as they execute, findings as they're identified, MITRE ATT&CK technique coverage lighting up in real time, and an attack chain progression tracker. KPI cards (tool calls, findings, confirmed, errors) carry sparklines for the event rhythm, a donut breaks down findings by confidence, and a tool-usage chart surfaces which tools are driving the investigation. Tool call events flow from the audit log (written by guardrails on every `safe_exec`). Finding events are emitted by Claude Code via the `emit_finding` MCP tool.
 
 When no live investigation is running, the dashboard displays a pre-seeded SRL-2018 investigation as a demo.
 
