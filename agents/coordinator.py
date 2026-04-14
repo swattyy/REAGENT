@@ -588,7 +588,7 @@ class Coordinator:
             # System paths legitimately have names like 'Microsoft.NET.exe'.
             if self._DOUBLE_EXT.search(line) and (
                 self._SUSPICIOUS_PATHS.search(line)
-                or re.search(r"(?i)([/\\]Users[/\\]|[/\\]home[/\\])", line)
+                or re.search(r"(?i)\b(Users|home)[/\\]", line)
             ):
                 double_ext_findings.append(Finding(
                     title=f"Double extension file{' (DELETED)' if is_deleted else ''}",

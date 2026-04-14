@@ -187,7 +187,7 @@ class TestDiskFindingExtraction:
 
     def test_deleted_exe_flagged(self):
         c = Coordinator(case_id="TEST-001")
-        stdout = "* r/r 1234:\tmalware.exe\n"
+        stdout = "* r/r 1234:\tUsers/admin/AppData/Local/Temp/malware.exe\n"
         findings = c._extract_findings_from_deleted_files(stdout, "run-1")
         assert len(findings) >= 1
         assert "T1070.004" in findings[0].mitre_attack
