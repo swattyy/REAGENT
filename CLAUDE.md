@@ -105,25 +105,6 @@ We're combining approaches 1 + 2: Custom MCP server wrapping SIFT tools + Claude
 └── logs/                  # Structured execution logs
 ```
 
-## Second Brain (Obsidian Vault)
-Location: `<local-path>`
-
-Claude Code can read/write markdown notes here for persistent memory across sessions.
-
-### Vault Folders (relevant to this project)
-- `cyber/` — Forensic techniques, security research, tool notes
-- `cyber/investigations/` — Past case writeups and findings
-- `ctf/` — CTF writeups (similar skillset)
-- `projects/find-evil.md` — This project's status, decisions, blockers
-- `reference/` — Tool cheatsheets (Volatility, YARA, Sleuth Kit, tshark)
-- `daily/` — Daily logs
-
-### How to Use
-- After finishing a case, write the investigation summary to the vault
-- Before starting a new case, check vault for relevant prior forensic knowledge
-- Save reusable YARA rules and Volatility workflows to `reference/`
-- Log architecture decisions and hackathon progress to `projects/find-evil.md`
-
 ## Conventions
 - Identity: swatyy everywhere
 - GitHub repos: **private** unless explicitly told otherwise

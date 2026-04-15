@@ -393,11 +393,13 @@ class Coordinator:
 
     # Regex to pull the parent directory out of an fls line. fls output looks
     # like:  r/r * 12345-128-1:\tUsers/alice/AppData/Local/Temp/foo/bar.exe
+    # Some TSK builds emit the delete marker first ("* r/r 12345:\tfile.exe"),
+    # so we accept either ordering before the inode field.
     # The inode-prefix guard (`r/r`, `d/d`, etc., optionally followed by `*`
     # for deleted) filters out banner lines, warnings, and malformed rows so
     # a stray `\t` in a log message doesn't get parsed as a path.
     _FLS_ROW_RE = re.compile(
-        r"^[rdb\-]/[rdb\-]\s+(?:\*\s+)?[0-9][0-9\-]*\s*:\s*\t(.+)$",
+        r"^(?:\*\s+)?[rdb\-]/[rdb\-]\s+(?:\*\s+)?[0-9][0-9\-]*\s*:\s*\t(.+)$",
     )
 
     def _fls_path(self, line: str) -> str | None:
@@ -560,21 +562,23 @@ class Coordinator:
         suspicious_path_findings: list[Finding] = []
         double_ext_findings: list[Finding] = []
         staging_findings: list[Finding] = []
+        user_path = re.compile(r"(?i)(?:^|[/\\])(Users|home)(?:[/\\])")
 
         for line in stdout.strip().split("\n"):
             line = line.strip()
             if not line:
                 continue
+            path = self._fls_path(line) or line
 
             # Skip well-known noise paths before any other checks.
-            if self._EXCLUDE_PATHS.search(line):
+            if self._EXCLUDE_PATHS.search(path):
                 continue
 
             # Deleted file flag
             is_deleted = line.startswith("*") or "* " in line[:5]
 
             # Check for suspicious locations + executables
-            if self._SUSPICIOUS_PATHS.search(line) and self._SUSPICIOUS_EXTS.search(line):
+            if self._SUSPICIOUS_PATHS.search(path) and self._SUSPICIOUS_EXTS.search(path):
                 suspicious_path_findings.append(Finding(
                     title=f"Executable in suspicious path{' (DELETED)' if is_deleted else ''}",
                     description=line.strip(),
@@ -586,9 +590,9 @@ class Coordinator:
 
             # Double extensions — only meaningful in user-writable locations.
             # System paths legitimately have names like 'Microsoft.NET.exe'.
-            if self._DOUBLE_EXT.search(line) and (
-                self._SUSPICIOUS_PATHS.search(line)
-                or re.search(r"(?i)\b(Users|home)[/\\]", line)
+            if self._DOUBLE_EXT.search(path) and (
+                self._SUSPICIOUS_PATHS.search(path)
+                or user_path.search(path)
             ):
                 double_ext_findings.append(Finding(
                     title=f"Double extension file{' (DELETED)' if is_deleted else ''}",
@@ -600,7 +604,7 @@ class Coordinator:
                 ))
 
             # Data staging archives in user dirs
-            if self._STAGING_EXTS.search(line) and re.search(r"(?i)(Users|home)", line):
+            if self._STAGING_EXTS.search(path) and user_path.search(path):
                 staging_findings.append(Finding(
                     title=f"Archive in user directory{' (DELETED)' if is_deleted else ''}",
                     description=f"Possible data staging: {line.strip()}",
@@ -649,28 +653,37 @@ class Coordinator:
         """
         exe_findings: list[Finding] = []
         archive_findings: list[Finding] = []
-        user_path = re.compile(r"(?i)([/\\]Users[/\\]|[/\\]home[/\\])")
+        user_path = re.compile(r"(?i)(?:^|[/\\])(Users|home)(?:[/\\])")
 
         for line in stdout.strip().split("\n"):
             line = line.strip()
             if not line:
                 continue
+            path = self._fls_path(line) or line
+            filename = (
+                path.replace("\\", "/").rpartition("/")[2]
+                if path else line
+            ) or path
 
             # Exclude Windows component store / update churn.
-            if self._EXCLUDE_PATHS.search(line):
+            if self._EXCLUDE_PATHS.search(path):
                 continue
 
             # Attackers drop & delete from user-writable / suspicious paths,
-            # not from C:\Windows\WinSxS. Gate on path before considering ext.
+            # not from C:\Windows\WinSxS. Bare orphan filenames are still
+            # worth flagging because fls often loses the parent directory for
+            # deleted entries.
             in_interesting_path = (
-                self._SUSPICIOUS_PATHS.search(line) or user_path.search(line)
+                self._SUSPICIOUS_PATHS.search(path)
+                or user_path.search(path)
+                or "/" not in path.replace("\\", "/")
             )
             if not in_interesting_path:
                 continue
 
-            if self._SUSPICIOUS_EXTS.search(line):
+            if self._SUSPICIOUS_EXTS.search(path):
                 exe_findings.append(Finding(
-                    title=f"Deleted executable: {line.split('/')[-1].split(':')[0].strip()}",
+                    title=f"Deleted executable: {filename}",
                     description=f"Deleted file may contain malware or attacker tools: {line}",
                     confidence=Confidence.INFERRED,
                     tool_used="disk_list_files",
@@ -678,9 +691,9 @@ class Coordinator:
                     raw_output=line,
                     mitre_attack=["T1070.004"],
                 ))
-            if self._STAGING_EXTS.search(line):
+            if self._STAGING_EXTS.search(path):
                 archive_findings.append(Finding(
-                    title=f"Deleted archive: {line.split('/')[-1].split(':')[0].strip()}",
+                    title=f"Deleted archive: {filename}",
                     description=f"Deleted archive may indicate data staging/exfiltration cleanup: {line}",
                     confidence=Confidence.UNCERTAIN,
                     tool_used="disk_list_files",
@@ -870,6 +883,20 @@ class Coordinator:
     # Completion verification
     # ------------------------------------------------------------------
 
+    _RC_RE = re.compile(r"\brc=(-?\d+)")
+    _STDOUT_LEN_RE = re.compile(r"\bstdout_len=(\d+)")
+
+    def _has_meaningful_tool_output(self) -> bool:
+        """Return True when at least one successful tool emitted useful output."""
+        for tr in self.report.tools_run:
+            rc_match = self._RC_RE.search(tr.result_summary)
+            stdout_len_match = self._STDOUT_LEN_RE.search(tr.result_summary)
+            rc = int(rc_match.group(1)) if rc_match else None
+            stdout_len = int(stdout_len_match.group(1)) if stdout_len_match else 0
+            if rc == 0 and stdout_len > 0:
+                return True
+        return False
+
     def _verify_completion(self, playbook: list[dict]) -> tuple[bool, list[str]]:
         """Verify all investigation goals are met before declaring complete.
 
@@ -900,9 +927,15 @@ class Coordinator:
             if critical:
                 issues.append(f"{len(critical)} critical error(s): {critical[0][:100]}")
 
-        # Check findings were extracted (at least for non-trivial investigations)
-        if len(self.report.tools_run) >= 3 and not self.report.findings:
-            issues.append("No findings extracted despite multiple tool runs")
+        # Benign captures can legitimately finish with zero suspicious findings.
+        # Only flag the run as incomplete when multiple steps ran and none of
+        # them produced analyzable output.
+        if (
+            len(self.report.tools_run) >= 3
+            and not self.report.findings
+            and not self._has_meaningful_tool_output()
+        ):
+            issues.append("No analyzable tool output produced despite multiple tool runs")
 
         return len(issues) == 0, issues
 
