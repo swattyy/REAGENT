@@ -11,6 +11,7 @@ services:
       - ./cases:/app/cases
       - ./logs:/app/logs
       - ./live:/app/live
+      - ./reports:/app/reports
     environment:
       - AUDIT_LOG_DIR=/app/logs
       - VOL_PATH=/usr/local/bin/vol

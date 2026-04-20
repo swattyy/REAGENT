@@ -13,7 +13,12 @@ import re
 import sys
 
 from agents.coordinator import Coordinator
-from core.report import to_json, to_text, write_case_artifacts
+from core.report import (
+    investigation_report_to_case_json,
+    to_json,
+    to_text,
+    write_case_artifacts,
+)
 
 
 def normalize_evidence_path(path: str) -> str:
@@ -51,12 +56,27 @@ async def main(evidence_path: str, case_id: str, output_format: str) -> None:
     print()
 
     report = await coordinator.investigate(evidence_path)
+    case_dir = os.path.join("cases", case_id)
     write_case_artifacts(
         report,
-        os.path.join("cases", case_id),
+        case_dir,
         cross_case_hits=coordinator.cross_case_hits,
         kb_summary=coordinator.kb_summary,
     )
+
+    case = investigation_report_to_case_json(report, case_name=case_id)
+    case_json_path = os.path.join(case_dir, "case.json")
+    with open(case_json_path, "w", encoding="utf-8", newline="\n") as fh:
+        import json as _json
+        _json.dump(case, fh, indent=2)
+        fh.write("\n")
+
+    try:
+        from core.report_pdf import generate_report_pdf_from_case
+        pdf_path = generate_report_pdf_from_case(case_json_path, output_dir="reports")
+        print(f"[cli] wrote {pdf_path}")
+    except Exception as e:
+        print(f"[cli] PDF generation failed: {e}", file=sys.stderr)
 
     if output_format == "json":
         print(to_json(report))

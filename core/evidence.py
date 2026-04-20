@@ -53,8 +53,11 @@ def detect_evidence_type(path: str) -> EvidenceType:
     if ext in EXTENSION_MAP:
         return EXTENSION_MAP[ext]
 
-    # Ambiguous extensions: use filename hints
-    if ext == ".img":
+    # Ambiguous extensions: use filename hints.
+    # .001/.002/.003 are FTK Imager's default extensions — used for raw
+    # memory dumps AND for segmented disk images (dd/E01). Disambiguate
+    # by filename hint just like .img.
+    if ext in (".img", ".001", ".002", ".003"):
         if any(h in stem for h in _MEMORY_HINTS):
             return EvidenceType.MEMORY
         if any(h in stem for h in _DISK_HINTS):

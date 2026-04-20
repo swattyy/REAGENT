@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 from datetime import datetime, timezone
 
 from agents.models import (
@@ -210,15 +211,44 @@ class Coordinator:
         "hipmgmt.exe",       # McAfee Host IPS
         "vstskmgr.exe",      # McAfee VirusScan task manager
         "mfeann.exe",        # McAfee announcer
+        "mfevtps.exe",       # McAfee Event Parsing Server
+        "mcsacore.exe",      # McAfee Security Agent Core
         "macompatsvc.ex",    # McAfee compatibility svc (truncated)
         "macompatsvc.exe",
         "mfemactl.exe",      # McAfee management control
         "mcshield.exe",      # McAfee on-access scanner
         "mctray.exe",        # McAfee tray
+        "udateru i.exe",
+        "udaterui.exe",      # McAfee updater UI
         "naprdmgr.exe",      # McAfee agent
         "frameworkservi",    # McAfee framework (truncated)
         "frameworkservice.exe",
+        "f-response-ent",    # F-Response enterprise (forensic acquisition, truncated)
+        "f-response-tac",    # F-Response tactical (truncated)
     }
+
+    # EPROCESS ImageFileName is an ASCII char[15] field. Anything with
+    # non-printable bytes, embedded '=' or unparseable PID/PPID came from
+    # a corrupt pool decode, not a real process — drop the whole row.
+    _PRINTABLE_NAME = re.compile(r"^[A-Za-z0-9._\- ]+$")
+    # Windows PIDs are DWORDs but are recycled from a small pool. In
+    # practice the kernel keeps them well below 100k, and anything in the
+    # billions is a pointer leaking out of a bad EPROCESS decode.
+    _MAX_SANE_PID = 1_000_000
+
+    def _psscan_row_is_sane(self, pid: str, ppid: str, name: str) -> bool:
+        try:
+            pid_i = int(pid)
+            ppid_i = int(ppid)
+        except ValueError:
+            return False
+        if pid_i < 0 or pid_i > self._MAX_SANE_PID:
+            return False
+        if ppid_i < 0 or ppid_i > self._MAX_SANE_PID:
+            return False
+        if not name or len(name) > 15:
+            return False
+        return bool(self._PRINTABLE_NAME.match(name))
 
     def _extract_findings_from_psscan(self, stdout: str, tool_run_id: str) -> list[Finding]:
         """Parse psscan output and flag suspicious processes."""
@@ -233,6 +263,8 @@ class Coordinator:
                 continue
 
             pid, ppid, name = parts[0].strip(), parts[1].strip(), parts[2].strip()
+            if not self._psscan_row_is_sane(pid, ppid, name):
+                continue
             wow64 = parts[7].strip() if len(parts) > 7 else ""
             vendor_ok = name.lower() in self._VENDOR_WOW64_ALLOWLIST
 
@@ -335,13 +367,45 @@ class Coordinator:
         if not data_rows:
             return findings
 
+        # Pull unique (PID, process) pairs so the KB's IOC extractor can
+        # pick them up. The KB only scans description + raw_output, so we
+        # embed the list in description in a grep-friendly form.
+        affected: dict[str, str] = {}
+        mz_hits: set[str] = set()
+        for row in data_rows:
+            parts = row.split("\t")
+            if len(parts) < 2:
+                continue
+            pid, name = parts[0].strip(), parts[1].strip()
+            if pid and name and pid not in affected:
+                affected[pid] = name
+            # Notes column (index 9 in Vol3 malfind TSV) carries "MZ header"
+            # on actual injected PE payloads vs plain RWX shellcode.
+            if len(parts) > 9 and "MZ header" in parts[9]:
+                mz_hits.add(pid)
+
+        process_list = ", ".join(
+            f"{name} (PID {pid})" for pid, name in sorted(affected.items(), key=lambda x: int(x[0]))
+        )
+        mz_note = ""
+        if mz_hits:
+            mz_names = ", ".join(
+                f"{affected[pid]} (PID {pid})" for pid in sorted(mz_hits, key=int) if pid in affected
+            )
+            mz_note = f" MZ-header hits (injected PE): {mz_names}."
+
         findings.append(Finding(
             title="Injected code detected by malfind",
-            description=f"Volatility malfind found executable code injected into process memory ({len(data_rows)} region(s)). This is a strong malware indicator.",
+            description=(
+                f"Volatility malfind found executable code injected into process memory "
+                f"({len(data_rows)} region(s) across {len(affected)} process(es)). "
+                f"Affected processes: {process_list}.{mz_note} "
+                f"This is a strong malware indicator."
+            ),
             confidence=Confidence.CONFIRMED,
             tool_used="volatility_run",
             tool_args={"plugin": "windows.malfind"},
-            raw_output="\n".join(data_rows)[:2000],
+            raw_output="\n".join(data_rows)[:4000],
             mitre_attack=["T1055"],
         ))
         return findings
@@ -989,10 +1053,24 @@ class Coordinator:
 
         playbook = self._select_playbook(evidence_type)
         suspicious_pids: set[str] = set()
+        total_steps = len(playbook)
 
         self._write_progress(0, "starting", "in_progress")
+        print(
+            f"\n>>> REAGENT playbook: {evidence_type} ({total_steps} steps) "
+            f"on {evidence_path}\n",
+            flush=True,
+        )
 
         for step_index, step in enumerate(playbook):
+            step_started = time.monotonic()
+            tool_label = step["tool"]
+            if step["tool"] == "volatility_run":
+                tool_label = f"volatility_run({step['args'].get('plugin','?')})"
+            print(
+                f"[{step_index+1:>2}/{total_steps}] ▶ {step['name']} — {tool_label}",
+                flush=True,
+            )
             try:
                 # Skip TSK steps when ewfmount failed — running them against
                 # the raw .E01 would just emit libewf errors for each step.
@@ -1130,6 +1208,12 @@ class Coordinator:
 
                 for f in new_findings:
                     self.report.add_finding(f, tool_run_id=tool_run_id)
+                    conf = f.confidence.value.upper()
+                    mitre_s = f" [{', '.join(f.mitre_attack)}]" if f.mitre_attack else ""
+                    print(
+                        f"         ⚑ {conf}: {f.title}{mitre_s}",
+                        flush=True,
+                    )
 
                     # Stream finding to the live dashboard. Best-effort: a
                     # broken dashboard must never abort an investigation.
@@ -1160,10 +1244,21 @@ class Coordinator:
                         pass
 
                 self._write_progress(step_index, step["name"], "completed")
+                elapsed = time.monotonic() - step_started
+                print(
+                    f"         ✓ done in {elapsed:5.1f}s "
+                    f"({len(new_findings)} new finding(s))",
+                    flush=True,
+                )
 
             except Exception as e:
                 self.report.errors.append(f"Step '{step['name']}' failed: {str(e)}")
                 self._write_progress(step_index, step["name"], "error")
+                elapsed = time.monotonic() - step_started
+                print(
+                    f"         ✗ error after {elapsed:5.1f}s: {e}",
+                    flush=True,
+                )
 
         # Completion verification
         is_complete, issues = self._verify_completion(playbook)

@@ -233,7 +233,20 @@ All 113 tests should pass inside the container. Running pytest on the host works
 Investigate /evidence/memory.vmem for signs of compromise
 ```
 
-**Option B — direct CLI.** Skip Claude Code entirely and run the coordinator yourself:
+**Option B — one-shot wrapper.** Runs the full investigation end-to-end: Docker coordinator, case artifacts, PDF report, and (if `REAGENT_VAULT` is set) an Obsidian vault note.
+
+```bash
+bash investigate.sh MY-CASE-001 /evidence/memory.vmem
+```
+
+Output streams live in your terminal (per-step progress, findings as they're identified, elapsed time). It's also tee'd to `cases/MY-CASE-001/run.log`. Want a second view in another terminal?
+
+```bash
+tail -f cases/MY-CASE-001/run.log          # Linux / macOS / Git Bash
+Get-Content -Wait -Tail 50 cases/MY-CASE-001/run.log   # PowerShell
+```
+
+**Option C — direct CLI.** Skip the wrapper and just run the coordinator:
 
 ```bash
 MSYS_NO_PATHCONV=1 docker compose run --rm \
@@ -251,6 +264,17 @@ Claude will:
 5. Cross-check IOCs against the knowledge base for prior case correlation
 6. Verify all playbook steps completed before finishing
 7. Generate a structured report with MITRE ATT&CK mapping
+
+Each investigation lands the following artifacts on the host:
+
+| Path | Content |
+|------|---------|
+| `cases/<CASE-ID>/report.json` | Raw `InvestigationReport` (audit trail) |
+| `cases/<CASE-ID>/report.txt` | Human-readable summary |
+| `cases/<CASE-ID>/case.json` | Dashboard-format case JSON (feeds the PDF + React UI) |
+| `cases/<CASE-ID>/progress.json` | Per-step coordinator progress |
+| `cases/<CASE-ID>/run.log` | Full stdout of the run (when invoked through `investigate.sh`) |
+| `reports/DFIR_Report_<CASE-ID>.pdf` | 13-section Mandiant/CrowdStrike-style PDF deliverable |
 
 ### Start a Named Case (Optional)
 
@@ -535,11 +559,16 @@ REAGENT/
 ├── docs/                      # Investigation reports, accuracy report, bypass testing
 ├── tests/                     # 113 tests across 8 files
 ├── logs/                      # Structured JSONL audit logs
+├── cases/                     # Per-case artifacts (report.json/txt, case.json, progress.json, run.log)
+├── reports/                   # Generated DFIR_Report_<CASE-ID>.pdf deliverables
+├── tools/
+│   └── export_to_vault.py     # Host-side: push case results to Obsidian vault
 │
 ├── Dockerfile                 # Ubuntu 22.04 + core SIFT toolkit (primary runtime)
 ├── docker-compose.yml         # Volumes, FUSE device, SYS_ADMIN cap for ewfmount
 ├── healthcheck.sh             # In-container tool verification script
 ├── setup.sh                   # One-command `docker compose build` wrapper
+├── investigate.sh             # One-shot: Docker run + vault export, live streaming output
 ├── new-case.sh                # Case directory scaffolding
 ├── .mcp.json                  # Claude Code MCP server configuration
 └── requirements.txt           # Python dependencies

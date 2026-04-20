@@ -106,8 +106,8 @@ MSYS_NO_PATHCONV=1 "$DOCKER" compose run --rm --entrypoint /app/healthcheck.sh s
 
 # ── Step 4: Prep directories ───────────────────────────────────────────────
 step "4/5" "Preparing directories"
-mkdir -p test_data cases logs live
-ok "Host directories ready (test_data, cases, logs, live)"
+mkdir -p test_data cases logs live reports
+ok "Host directories ready (test_data, cases, logs, live, reports)"
 
 # ── Step 5: Warmup smoke test ──────────────────────────────────────────────
 # Docker Desktop on Windows is occasionally flaky the first ~30-60s after it
@@ -156,10 +156,9 @@ echo "  ╔═══════════════════════
 echo "  ║  Setup Complete!                                             ║"
 echo "  ╠══════════════════════════════════════════════════════════════╣"
 echo "  ║  1. Drop evidence into ./test_data/                          ║"
-echo "  ║  2. Run an investigation:                                    ║"
-echo "  ║     MSYS_NO_PATHCONV=1 docker compose run --rm \\            ║"
-echo "  ║       --entrypoint python3 sift \\                           ║"
-echo "  ║       -m agents.cli /evidence/<file> --case CASE-001         ║"
+echo "  ║  2. Run an investigation (streams live to terminal):         ║"
+echo "  ║     bash investigate.sh CASE-001 /evidence/<file>            ║"
+echo "  ║     -> cases/CASE-001/ + reports/DFIR_Report_CASE-001.pdf    ║"
 echo "  ║  3. Or open in Claude Code — .mcp.json is already wired.     ║"
 echo "  ╚══════════════════════════════════════════════════════════════╝"
 echo

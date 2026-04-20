@@ -39,6 +39,10 @@ test_data/*.img
 test_data/*.mem
 test_data/*.zip
 test_data/*.7z
+test_data/*.001
+test_data/*.002
+test_data/*.003
+test_data/*/
 
 # Session sandbox files
 sessions/

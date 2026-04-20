@@ -15,6 +15,9 @@ rich>=14.0
 # Live dashboard server
 websockets>=16.0,<17
 
+# PDF report generation
+reportlab>=4.4,<5
+
 # Testing
 pytest>=9.0,<10
 pytest-asyncio>=1.0,<2

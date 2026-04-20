@@ -343,6 +343,12 @@ _MD5_RE = re.compile(r"\b[a-fA-F0-9]{32}\b")
 _SHA1_RE = re.compile(r"\b[a-fA-F0-9]{40}\b")
 _SHA256_RE = re.compile(r"\b[a-fA-F0-9]{64}\b")
 _EMAIL_RE = re.compile(r"\b[\w.+-]+@[\w-]+\.[\w.-]+\b")
+# "procname.exe (PID 1234)" — produced by malfind/psscan finding enrichers.
+# Captured as a single compound IOC so hunts can pivot on the pair.
+_PROCESS_PID_RE = re.compile(
+    r"\b([A-Za-z0-9._\- ]{1,15}\.exe)\s*\(PID\s+(\d{1,7})\)",
+    re.IGNORECASE,
+)
 
 # IPs to skip (broadcast, loopback, unspecified)
 _SKIP_IPS = {"0.0.0.0", "127.0.0.1", "255.255.255.255"}
@@ -387,6 +393,12 @@ def extract_iocs_from_text(text: str) -> list[tuple[str, str]]:
         if email not in seen:
             seen.add(email)
             iocs.append(("email", email))
+
+    for proc_name, proc_pid in _PROCESS_PID_RE.findall(text):
+        value = f"{proc_name.lower()}:{proc_pid}"
+        if value not in seen:
+            seen.add(value)
+            iocs.append(("process", value))
 
     return iocs
 
