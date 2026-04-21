@@ -11,6 +11,8 @@ import {
 } from 'lucide-react'
 import { CaseSelector } from '@/components/case-selector'
 import { loadCase, type CaseData } from '@/lib/cases'
+import { motion } from 'framer-motion'
+import { NumberTicker } from '@/components/magicui/number-ticker'
 
 const iocTypeColors: Record<string, string> = {
   DOMAIN: 'bg-red-500/10 text-red-400 border-red-500/20',
@@ -25,19 +27,49 @@ const iocTypeColors: Record<string, string> = {
   CERT: 'bg-amber-500/10 text-amber-400 border-amber-500/20',
 }
 
-const statIcons: Record<string, { icon: React.ReactNode; color: string; glow: string }> = {
-  'Findings': { icon: <FileSearch className="h-4.5 w-4.5" />, color: 'text-amber-400 bg-amber-500/10', glow: 'group-hover:shadow-[0_0_24px_oklch(0.75_0.15_85/0.12)]' },
-  'YARA Matches': { icon: <Crosshair className="h-4.5 w-4.5" />, color: 'text-emerald-400 bg-emerald-500/10', glow: 'group-hover:shadow-[0_0_24px_oklch(0.7_0.17_160/0.12)]' },
-  'ATT&CK Techniques': { icon: <Shield className="h-4.5 w-4.5" />, color: 'text-red-400 bg-red-500/10', glow: 'group-hover:shadow-[0_0_24px_oklch(0.63_0.2_25/0.12)]' },
-  'Hosts Targeted': { icon: <Server className="h-4.5 w-4.5" />, color: 'text-cyan-400 bg-cyan-500/10', glow: 'group-hover:shadow-[0_0_24px_oklch(0.72_0.15_195/0.12)]' },
-  'Accounts Compromised': { icon: <Users className="h-4.5 w-4.5" />, color: 'text-purple-400 bg-purple-500/10', glow: 'group-hover:shadow-[0_0_24px_oklch(0.65_0.2_300/0.12)]' },
-  'Investigation Time': { icon: <Clock className="h-4.5 w-4.5" />, color: 'text-cyan-400 bg-cyan-500/10', glow: 'group-hover:shadow-[0_0_24px_oklch(0.72_0.15_195/0.12)]' },
-  'YARA Rules Matched': { icon: <Crosshair className="h-4.5 w-4.5" />, color: 'text-emerald-400 bg-emerald-500/10', glow: 'group-hover:shadow-[0_0_24px_oklch(0.7_0.17_160/0.12)]' },
-  'Malware Families': { icon: <Target className="h-4.5 w-4.5" />, color: 'text-red-400 bg-red-500/10', glow: 'group-hover:shadow-[0_0_24px_oklch(0.63_0.2_25/0.12)]' },
+type StatTone = { number: string; rule: string; icon: React.ReactNode }
+
+const GOLD: Omit<StatTone, 'icon'> = {
+  number: '#d4a017',
+  rule: 'linear-gradient(90deg, #d4a017 0%, rgba(212,160,23,0) 100%)',
+}
+const CONFIRMED: Omit<StatTone, 'icon'> = {
+  number: '#27ae60',
+  rule: 'linear-gradient(90deg, #27ae60 0%, rgba(39,174,96,0) 100%)',
+}
+const THREAT: Omit<StatTone, 'icon'> = {
+  number: '#c0392b',
+  rule: 'linear-gradient(90deg, #c0392b 0%, rgba(192,57,43,0) 100%)',
 }
 
-function getStatStyle(label: string) {
-  return statIcons[label] || { icon: <Search className="h-4.5 w-4.5" />, color: 'text-muted-foreground bg-secondary', glow: '' }
+const statIcons: Record<string, StatTone> = {
+  'Findings':              { ...GOLD,      icon: <FileSearch className="h-4 w-4" /> },
+  'YARA Matches':          { ...CONFIRMED, icon: <Crosshair  className="h-4 w-4" /> },
+  'YARA Rules Matched':    { ...CONFIRMED, icon: <Crosshair  className="h-4 w-4" /> },
+  'ATT&CK Techniques':     { ...THREAT,    icon: <Shield     className="h-4 w-4" /> },
+  'Hosts Targeted':        { ...THREAT,    icon: <Server     className="h-4 w-4" /> },
+  'Accounts Compromised':  { ...THREAT,    icon: <Users      className="h-4 w-4" /> },
+  'Malware Families':      { ...THREAT,    icon: <Target     className="h-4 w-4" /> },
+  'Investigation Time':    { ...GOLD,      icon: <Clock      className="h-4 w-4" /> },
+}
+
+function getStatStyle(label: string): StatTone {
+  return statIcons[label] || { ...GOLD, icon: <Search className="h-4 w-4" /> }
+}
+
+// Case stat values are strings: "7", "9/9", "~20m", "14". Animate the first
+// numeric run only; preserve any prefix/suffix (e.g. the "/9", "~", "m").
+function StatValueTicker({ value }: { value: string }) {
+  const match = value.match(/^(\D*?)(\d+)(.*)$/)
+  if (!match) return <>{value}</>
+  const [, prefix, num, suffix] = match
+  return (
+    <>
+      {prefix}
+      <NumberTicker value={Number(num)} />
+      {suffix}
+    </>
+  )
 }
 
 export function ReportDashboard() {
@@ -78,21 +110,26 @@ export function ReportDashboard() {
           </div>
         </div>
 
-        {/* Stats */}
-        <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
+        {/* Stats — mission scoreboard */}
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
           {data.stats.map(s => {
             const style = getStatStyle(s.label)
             return (
-              <Card key={s.label} className={`group transition-all duration-300 ${style.glow}`}>
-                <CardContent className="flex items-center gap-4 p-5">
-                  <div className={`flex h-11 w-11 items-center justify-center rounded-xl shrink-0 transition-transform duration-300 group-hover:scale-105 ${style.color}`}>
-                    {style.icon}
+              <Card key={s.label} className="group relative overflow-hidden">
+                <div className="relative flex flex-col gap-5 px-6 pt-5 pb-6">
+                  <div className="flex items-start justify-between">
+                    <span className="mission-label">{s.label}</span>
+                    <span className="shrink-0 opacity-80" style={{ color: style.number }}>{style.icon}</span>
                   </div>
-                  <div className="min-w-0">
-                    <div className="font-mono text-[28px] font-bold text-foreground tabular-nums leading-none">{s.value}</div>
-                    <div className="text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground mt-1 truncate">{s.label}</div>
+                  <div className="mission-number" style={{ color: style.number }}>
+                    <StatValueTicker value={s.value} />
                   </div>
-                </CardContent>
+                </div>
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute inset-x-0 bottom-0 h-px"
+                  style={{ background: style.rule }}
+                />
               </Card>
             )
           })}
@@ -127,7 +164,7 @@ export function ReportDashboard() {
           <TabsContent value="overview" className="space-y-4 mt-4">
             <Card>
               <CardHeader>
-                <CardTitle className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground flex items-center gap-2">
+                <CardTitle className="section-header flex items-center gap-2">
                   <Search className="h-3.5 w-3.5" />Executive Summary
                 </CardTitle>
               </CardHeader>
@@ -135,7 +172,7 @@ export function ReportDashboard() {
             </Card>
             <Card>
               <CardHeader>
-                <CardTitle className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground flex items-center gap-2">
+                <CardTitle className="section-header flex items-center gap-2">
                   <Shield className="h-3.5 w-3.5" />Attack Chain
                 </CardTitle>
               </CardHeader>
@@ -232,14 +269,21 @@ export function ReportDashboard() {
           <TabsContent value="mitre" className="mt-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {data.mitreTechniques.map(tech => (
-                <Card key={tech.id} className="border-red-500/15 relative overflow-hidden">
-                  <div className="absolute top-0 left-0 right-0 h-0.5 bg-red-500/50" />
-                  <CardContent className="p-4">
-                    <div className="font-mono text-sm font-bold text-red-400 mb-1">{tech.id}</div>
-                    <div className="font-semibold text-foreground text-sm mb-1">{tech.name}</div>
-                    <div className="text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">{tech.tactic}</div>
-                  </CardContent>
-                </Card>
+                <div
+                  key={tech.id}
+                  className="mitre-card relative rounded-md bg-[#141614] border border-[#1e2020] px-5 py-4"
+                  style={{ borderLeft: '2px solid #c0392b' }}
+                >
+                  <div className="mission-label mb-3" style={{ fontSize: '9px' }}>
+                    {tech.tactic}
+                  </div>
+                  <div className="technical-mono text-[22px] font-black tracking-[0.04em] text-[#d4a017] leading-none mb-2">
+                    {tech.id}
+                  </div>
+                  <div className="font-semibold text-[#e8e0d0] text-sm leading-snug">
+                    {tech.name}
+                  </div>
+                </div>
               ))}
             </div>
           </TabsContent>
@@ -248,7 +292,7 @@ export function ReportDashboard() {
           <TabsContent value="network" className="mt-4">
             <Card>
               <CardHeader>
-                <CardTitle className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Network Map — Lateral Movement Topology</CardTitle>
+                <CardTitle className="section-header">Network Map — Lateral Movement Topology</CardTitle>
               </CardHeader>
               <CardContent>
                 {caseId === 'srl-2018' ? <SRL2018NetworkMap /> : <NromanoffNetworkMap />}
@@ -266,7 +310,7 @@ export function ReportDashboard() {
           <TabsContent value="proctree" className="mt-4">
             <Card>
               <CardHeader>
-                <CardTitle className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Attack Process Chain</CardTitle>
+                <CardTitle className="section-header">Attack Process Chain</CardTitle>
               </CardHeader>
               <CardContent>
                 {caseId === 'srl-2018' ? <SRL2018ProcTree /> : <NromanoffProcTree />}
@@ -301,7 +345,7 @@ export function ReportDashboard() {
           <TabsContent value="audit" className="mt-4">
             <Card>
               <CardHeader>
-                <CardTitle className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground flex items-center gap-2">
+                <CardTitle className="section-header flex items-center gap-2">
                   <Terminal className="h-3.5 w-3.5" />Tool Execution Audit Trail
                 </CardTitle>
               </CardHeader>
@@ -381,15 +425,28 @@ function SRL2018ProcTree() {
   )
 }
 
-function NetworkNode({ x, y, name, ip, cls, textCls }: { x: number; y: number; name: string; ip: string; cls: string; textCls: string }) {
+function NetworkNode({ x, y, name, ip, cls, textCls, delay = 0 }: { x: number; y: number; name: string; ip: string; cls: string; textCls: string; delay?: number }) {
   return (
-    <g transform={`translate(${x}, ${y})`}>
+    <motion.g
+      transform={`translate(${x}, ${y})`}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ delay, duration: 0.3, ease: 'easeOut' }}
+    >
       <circle cx="0" cy="0" r="5" className={cls} />
       <text x="0" y="18" textAnchor="middle" className={`text-[11px] font-semibold fill-current ${textCls}`}>{name}</text>
       <text x="0" y="30" textAnchor="middle" className="text-[9px] fill-current text-muted-foreground font-mono">{ip}</text>
-    </g>
+    </motion.g>
   )
 }
+
+// Timing: center node fades in at t=0. Each line draws from t = 0.1 + i*0.12
+// over 0.6s. Each non-center node fades in as its line finishes.
+const LINE_STAGGER = 0.12
+const LINE_DURATION = 0.6
+const LINE_BASE_DELAY = 0.1
+const lineDelay = (i: number) => LINE_BASE_DELAY + i * LINE_STAGGER
+const nodeDelay = (i: number) => lineDelay(i) + LINE_DURATION
 
 function SRL2018NetworkMap() {
   const cx = 420, cy = 220
@@ -422,10 +479,19 @@ function SRL2018NetworkMap() {
     <div className="rounded-lg border border-border bg-card/30 overflow-hidden">
       <svg viewBox="0 0 850 450" className="w-full h-auto" style={{ minHeight: 350 }}>
         {lines.map((l, i) => (
-          <line key={i} x1={cx} y1={cy} x2={l.x2} y2={l.y2} className={l.cls} strokeWidth={1.5}
-            strokeDasharray={l.cls.includes('emerald') ? '4 3' : 'none'} />
+          <motion.line
+            key={i}
+            x1={cx} y1={cy} x2={l.x2} y2={l.y2}
+            className={l.cls}
+            strokeWidth={1.5}
+            initial={{ pathLength: 0, opacity: 0 }}
+            animate={{ pathLength: 1, opacity: 1 }}
+            transition={{ delay: lineDelay(i), duration: LINE_DURATION, ease: 'easeOut' }}
+          />
         ))}
-        {nodes.map(n => <NetworkNode key={n.name} {...n} />)}
+        {nodes.map((n, i) => (
+          <NetworkNode key={n.name} {...n} delay={i === 0 ? 0 : nodeDelay(i - 1)} />
+        ))}
       </svg>
     </div>
   )
@@ -452,10 +518,19 @@ function NromanoffNetworkMap() {
     <div className="rounded-lg border border-border bg-card/30 overflow-hidden">
       <svg viewBox="0 0 850 400" className="w-full h-auto" style={{ minHeight: 300 }}>
         {lines.map((l, i) => (
-          <line key={i} x1={cx} y1={cy} x2={l.x2} y2={l.y2} className={l.cls} strokeWidth={1.5}
-            strokeDasharray={l.cls.includes('emerald') ? '4 3' : 'none'} />
+          <motion.line
+            key={i}
+            x1={cx} y1={cy} x2={l.x2} y2={l.y2}
+            className={l.cls}
+            strokeWidth={1.5}
+            initial={{ pathLength: 0, opacity: 0 }}
+            animate={{ pathLength: 1, opacity: 1 }}
+            transition={{ delay: lineDelay(i), duration: LINE_DURATION, ease: 'easeOut' }}
+          />
         ))}
-        {nodes.map(n => <NetworkNode key={n.name} {...n} />)}
+        {nodes.map((n, i) => (
+          <NetworkNode key={n.name} {...n} delay={i === 0 ? 0 : nodeDelay(i - 1)} />
+        ))}
       </svg>
     </div>
   )

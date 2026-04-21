@@ -5,6 +5,7 @@ import { SidebarProvider } from '@/components/ui/sidebar'
 import { AppLayout } from '@/components/layout/app-layout'
 import { LiveDashboard } from '@/pages/live-dashboard'
 import { ReportDashboard } from '@/pages/report-dashboard'
+import { DotPattern } from '@/components/magicui/dot-pattern'
 
 function PageTitle() {
   const location = useLocation()
@@ -21,6 +22,7 @@ export default function App() {
       <TooltipProvider>
         <SidebarProvider>
           <PageTitle />
+          <DotPattern className="fixed inset-0 -z-10 h-screen w-screen opacity-[0.03] fill-white" />
           <AppLayout>
             <Routes>
               <Route path="/" element={<Navigate to="/live" replace />} />

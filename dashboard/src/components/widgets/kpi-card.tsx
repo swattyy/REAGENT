@@ -1,33 +1,39 @@
-import { Card, CardContent } from '@/components/ui/card'
-import { AreaChart, Area, ResponsiveContainer, YAxis } from 'recharts'
+import { Card } from '@/components/ui/card'
 import type { SparkPoint } from '@/lib/chart-data'
+import { NumberTicker } from '@/components/magicui/number-ticker'
 
 type Color = 'blue' | 'amber' | 'emerald' | 'red'
+type CardAccent = 'cyan' | 'amber' | 'emerald' | 'red'
 
-const COLOR_VARS: Record<Color, { stroke: string; fill: string; icon: string; glow: string }> = {
+// Locked REAGENT palette. Tool Calls / Findings → gold; Confirmed → green;
+// Errors → threat red. Kept the legacy `color` prop so call sites don't break.
+const COLOR_VARS: Record<
+  Color,
+  { number: string; iconTone: string; rule: string; accent: CardAccent }
+> = {
   blue: {
-    stroke: 'oklch(0.72 0.15 195)',
-    fill: 'oklch(0.72 0.15 195 / 0.35)',
-    icon: 'text-cyan-400 bg-cyan-500/10',
-    glow: 'group-hover:shadow-[0_0_24px_oklch(0.72_0.15_195/0.12)]',
+    number: '#d4a017',
+    iconTone: 'text-[#d4a017]',
+    rule: 'linear-gradient(90deg, #d4a017 0%, rgba(212,160,23,0) 100%)',
+    accent: 'amber',
   },
   amber: {
-    stroke: 'oklch(0.75 0.15 85)',
-    fill: 'oklch(0.75 0.15 85 / 0.35)',
-    icon: 'text-amber-400 bg-amber-500/10',
-    glow: 'group-hover:shadow-[0_0_24px_oklch(0.75_0.15_85/0.12)]',
+    number: '#d4a017',
+    iconTone: 'text-[#d4a017]',
+    rule: 'linear-gradient(90deg, #d4a017 0%, rgba(212,160,23,0) 100%)',
+    accent: 'amber',
   },
   emerald: {
-    stroke: 'oklch(0.7 0.17 160)',
-    fill: 'oklch(0.7 0.17 160 / 0.35)',
-    icon: 'text-emerald-400 bg-emerald-500/10',
-    glow: 'group-hover:shadow-[0_0_24px_oklch(0.7_0.17_160/0.12)]',
+    number: '#27ae60',
+    iconTone: 'text-[#27ae60]',
+    rule: 'linear-gradient(90deg, #27ae60 0%, rgba(39,174,96,0) 100%)',
+    accent: 'emerald',
   },
   red: {
-    stroke: 'oklch(0.63 0.2 25)',
-    fill: 'oklch(0.63 0.2 25 / 0.35)',
-    icon: 'text-red-400 bg-red-500/10',
-    glow: 'group-hover:shadow-[0_0_24px_oklch(0.63_0.2_25/0.12)]',
+    number: '#c0392b',
+    iconTone: 'text-[#c0392b]',
+    rule: 'linear-gradient(90deg, #c0392b 0%, rgba(192,57,43,0) 100%)',
+    accent: 'red',
   },
 }
 
@@ -36,67 +42,43 @@ export interface KpiCardProps {
   value: number
   label: string
   color: Color
+  /** Unused in the war-room layout but kept for API compatibility. */
   series?: SparkPoint[]
-  /** Sub-label shown below the main number — e.g. "last 60s" or "+3 vs start" */
   hint?: string
 }
 
-export function KpiCard({ icon, value, label, color, series, hint }: KpiCardProps) {
+export function KpiCard({ icon, value, label, color, hint }: KpiCardProps) {
   const s = COLOR_VARS[color]
-  const gradientId = `spark-${color}`
-  const hasData = series && series.some(p => p.v > 0)
 
   return (
-    <Card className={`group transition-all duration-300 overflow-hidden ${s.glow}`}>
-      <CardContent className="p-5 pb-0">
-        <div className="flex items-center gap-4">
-          <div
-            className={`flex h-11 w-11 items-center justify-center rounded-xl ${s.icon} transition-transform duration-300 group-hover:scale-105 shrink-0`}
-          >
-            {icon}
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="font-mono text-[28px] font-bold text-foreground tabular-nums leading-none">
-              {value}
-            </div>
-            <div className="text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground mt-1 truncate">
-              {label}
-              {hint && (
-                <span className="normal-case tracking-normal text-muted-foreground/70 ml-2">
-                  {hint}
-                </span>
-              )}
-            </div>
-          </div>
+    <Card className="group relative overflow-hidden" accent={s.accent}>
+      <div className="relative flex flex-col gap-5 px-6 pt-5 pb-6">
+        <div className="flex items-start justify-between">
+          <span className="mission-label">
+            {label}
+            {hint && (
+              <span className="normal-case tracking-normal text-[#8a8070]/60 ml-2">
+                {hint}
+              </span>
+            )}
+          </span>
+          <span className={`shrink-0 ${s.iconTone} opacity-80`}>{icon}</span>
         </div>
-      </CardContent>
-      {/* Sparkline lives flush to the bottom edge — gives the card a chart‑y feel
-          without stealing attention from the big number. */}
-      <div className="h-10 -mt-1">
-        {hasData ? (
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={series} margin={{ top: 2, right: 0, left: 0, bottom: 0 }}>
-              <defs>
-                <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor={s.stroke} stopOpacity={0.6} />
-                  <stop offset="100%" stopColor={s.stroke} stopOpacity={0} />
-                </linearGradient>
-              </defs>
-              <YAxis hide domain={[0, 'dataMax + 1']} />
-              <Area
-                type="monotone"
-                dataKey="v"
-                stroke={s.stroke}
-                strokeWidth={1.5}
-                fill={`url(#${gradientId})`}
-                isAnimationActive={false}
-              />
-            </AreaChart>
-          </ResponsiveContainer>
-        ) : (
-          <div className="h-full w-full opacity-30 border-t border-dashed border-border/50" />
-        )}
+
+        <div
+          className="mission-number"
+          style={{ color: s.number }}
+        >
+          <NumberTicker value={value} />
+        </div>
       </div>
+
+      {/* Subtle accent rule at the bottom edge — scoreboard register */}
+      <span
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-px"
+        style={{ background: s.rule }}
+      />
     </Card>
   )
 }

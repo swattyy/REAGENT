@@ -65,14 +65,12 @@ export function AppLayout({ children }: { children: ReactNode }) {
       <Sidebar>
         <SidebarHeader className="p-4">
           <Link to="/" className="flex items-center gap-3 no-underline">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 ring-1 ring-primary/25 text-[11px] font-extrabold text-primary shadow-[0_0_16px_oklch(0.72_0.15_195/0.1)]">
+            <div className="relative flex h-10 w-10 items-center justify-center rounded-md bg-[#d4a017] text-[13px] font-black tracking-[0.04em] text-[#0d0f0e] shadow-[0_0_18px_rgba(212,160,23,0.35)]">
               RE
             </div>
-            <div>
-              <div className="text-sm font-bold tracking-wide gradient-title">REAGENT</div>
-              <div className="text-[10px] font-medium uppercase tracking-[0.15em] text-muted-foreground">
-                DFIR Agent
-              </div>
+            <div className="leading-none">
+              <div className="text-[19px] font-black tracking-[0.16em] text-[#e8e0d0]">REAGENT</div>
+              <div className="classification-label mt-1.5">DFIR Agent</div>
             </div>
           </Link>
         </SidebarHeader>
@@ -104,28 +102,30 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
         <SidebarFooter className="p-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/20 text-xs font-bold text-primary">
+            <div className="flex h-8 w-8 items-center justify-center rounded-md bg-[#d4a017]/15 ring-1 ring-[#d4a017]/35 text-[11px] font-bold text-[#d4a017]">
               SW
             </div>
-            <div className="text-xs">
-              <div className="font-semibold text-foreground">Skyler Watson</div>
-              <div className="text-muted-foreground">SANS AI Hackathon</div>
+            <div className="text-xs leading-tight">
+              <div className="font-semibold text-[#e8e0d0]">Skyler Watson</div>
+              <div className="mission-label mt-0.5" style={{ letterSpacing: '0.18em' }}>SANS / FIND EVIL 2026</div>
             </div>
           </div>
         </SidebarFooter>
       </Sidebar>
 
       <SidebarInset>
-        {/* Ambient background blobs */}
+        {/* Ambient field */}
         <div className="ambient-blob ambient-blob-1" />
         <div className="ambient-blob ambient-blob-2" />
-        <div className="ambient-blob ambient-blob-3" />
 
-        <header className="flex h-12 items-center gap-2 border-b border-border/50 px-5 relative z-10">
-          <SidebarTrigger className="-ml-1" />
-          <Separator orientation="vertical" className="mr-2 h-4" />
-          <span className="text-xs font-medium uppercase tracking-widest text-muted-foreground">
+        <header className="flex h-14 items-center gap-3 border-b border-[#1e2020] px-6 relative z-10">
+          <SidebarTrigger className="-ml-1 text-[#8a8070] hover:text-[#d4a017]" />
+          <Separator orientation="vertical" className="mr-1 h-4 bg-[#1e2020]" />
+          <span className="page-title">
             {location.pathname === '/live' ? 'Live Investigation' : 'Investigation Report'}
+          </span>
+          <span className="ml-auto classification-label text-[#8a8070]/70">
+            CLASSIFIED / INTERNAL
           </span>
         </header>
         <main className="flex-1 overflow-y-auto overflow-x-hidden min-w-0 relative z-10">
