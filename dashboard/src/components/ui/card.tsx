@@ -1,18 +1,40 @@
 import * as React from "react"
+import { motion, type HTMLMotionProps } from "framer-motion"
 
 import { cn } from "@/lib/utils"
+
+type CardAccent = "cyan" | "emerald" | "amber" | "red"
+
+// Literal map — Tailwind sees each class as a static string.
+// Palette is locked to REAGENT war-room tokens: blue/amber → gold,
+// emerald → confirmed, red → threat.
+const CARD_GLOW: Record<CardAccent, string> = {
+  cyan: "hover:glow-gold",
+  emerald: "hover:glow-confirmed",
+  amber: "hover:glow-gold",
+  red: "hover:glow-threat",
+}
+
+type CardProps = HTMLMotionProps<"div"> & {
+  size?: "default" | "sm"
+  accent?: CardAccent
+}
 
 function Card({
   className,
   size = "default",
+  accent,
   ...props
-}: React.ComponentProps<"div"> & { size?: "default" | "sm" }) {
+}: CardProps) {
   return (
-    <div
+    <motion.div
       data-slot="card"
       data-size={size}
+      whileHover={{ scale: 1.02 }}
+      transition={{ type: "spring", stiffness: 260, damping: 22 }}
       className={cn(
         "group/card flex flex-col gap-4 overflow-hidden rounded-xl bg-card py-4 text-sm text-card-foreground ring-1 ring-foreground/10 has-data-[slot=card-footer]:pb-0 has-[>img:first-child]:pt-0 data-[size=sm]:gap-3 data-[size=sm]:py-3 data-[size=sm]:has-data-[slot=card-footer]:pb-0 *:[img:first-child]:rounded-t-xl *:[img:last-child]:rounded-b-xl",
+        accent && CARD_GLOW[accent],
         className
       )}
       {...props}

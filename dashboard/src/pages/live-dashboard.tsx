@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo, createRef } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
@@ -11,6 +11,9 @@ import {
 import { KpiCard } from '@/components/widgets/kpi-card'
 import { ConfidenceDonut } from '@/components/widgets/confidence-donut'
 import { ToolUsageChart } from '@/components/widgets/tool-usage-chart'
+import { AnimatedList, AnimatedListItem } from '@/components/magicui/animated-list'
+import { AnimatedBeam } from '@/components/magicui/animated-beam'
+import { motion, useAnimationControls } from 'framer-motion'
 
 const MITRE_TECHNIQUES = [
   // Execution
@@ -178,55 +181,43 @@ export function LiveDashboard() {
     feedRef.current?.scrollTo({ top: feedRef.current.scrollHeight, behavior: 'smooth' })
   }, [events])
 
+  const kpiCards = [
+    { icon: <Wrench className="h-4 w-4" />, value: counts.tools, label: 'Tool Calls', color: 'blue' as const, series: sparks.tools },
+    { icon: <Search className="h-4 w-4" />, value: counts.findings, label: 'Findings', color: 'amber' as const, series: sparks.findings },
+    { icon: <ShieldCheck className="h-4 w-4" />, value: counts.confirmed, label: 'Confirmed', color: 'emerald' as const, series: sparks.confirmed },
+    { icon: <XCircle className="h-4 w-4" />, value: counts.errors, label: 'Errors', color: 'red' as const, series: sparks.errors },
+  ]
+
   return (
-    <div className="flex flex-col gap-4 p-5 min-w-0 min-h-[calc(100vh-48px)]">
-      {/* Row 1 — KPI cards with sparklines */}
+    <div className="dashboard-enter flex flex-col gap-4 p-6 min-w-0 min-h-[calc(100vh-56px)]">
+      {/* Row 1 — Mission scoreboard */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 shrink-0">
-        <KpiCard
-          icon={<Wrench className="h-4.5 w-4.5" />}
-          value={counts.tools}
-          label="Tool Calls"
-          color="blue"
-          series={sparks.tools}
-        />
-        <KpiCard
-          icon={<Search className="h-4.5 w-4.5" />}
-          value={counts.findings}
-          label="Findings"
-          color="amber"
-          series={sparks.findings}
-        />
-        <KpiCard
-          icon={<ShieldCheck className="h-4.5 w-4.5" />}
-          value={counts.confirmed}
-          label="Confirmed"
-          color="emerald"
-          series={sparks.confirmed}
-        />
-        <KpiCard
-          icon={<XCircle className="h-4.5 w-4.5" />}
-          value={counts.errors}
-          label="Errors"
-          color="red"
-          series={sparks.errors}
-        />
+        {kpiCards.map((card, i) => (
+          <div
+            key={card.label}
+            className="stat-enter"
+            style={{ animationDelay: `${400 + i * 100}ms` }}
+          >
+            <KpiCard {...card} />
+          </div>
+        ))}
       </div>
 
       {/* Row 2 — Status bar */}
       <div className="flex items-center justify-between shrink-0">
         <Badge
           variant="outline"
-          className={`gap-1.5 text-xs font-medium ${
+          className={`gap-1.5 text-[10px] font-semibold uppercase tracking-[0.2em] rounded-sm ${
             connected
-              ? 'text-emerald-400 border-emerald-500/40 bg-emerald-500/10 shadow-sm shadow-emerald-500/10'
-              : 'text-muted-foreground border-border bg-secondary/50'
+              ? 'text-[#27ae60] border-[#27ae60]/50 bg-[#27ae60]/10'
+              : 'text-[#8a8070] border-[#1e2020] bg-[#141614]'
           }`}
         >
           {connected ? (
             <>
               <span className="relative flex h-2 w-2">
-                <span className="absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75 pulse-live" />
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+                <span className="absolute inline-flex h-full w-full rounded-full bg-[#27ae60] opacity-75 pulse-live" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-[#27ae60]" />
               </span>
               Live — Receiving Events
             </>
@@ -237,8 +228,8 @@ export function LiveDashboard() {
             </>
           )}
         </Badge>
-        <span className="font-mono text-base font-medium tracking-[0.2em] text-muted-foreground tabular-nums">
-          {elapsed}
+        <span className="technical-mono text-sm font-medium tracking-[0.25em] text-[#8a8070]">
+          T+ {elapsed}
         </span>
       </div>
 
@@ -253,19 +244,23 @@ export function LiveDashboard() {
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-4 flex-1 min-h-[420px]">
         <Card className="flex flex-col min-h-0">
           <CardHeader className="flex-row items-center justify-between space-y-0 py-3 px-4 shrink-0">
-            <CardTitle className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+            <CardTitle className="section-header">
               Investigation Activity
             </CardTitle>
-            <Badge variant="secondary" className="text-[10px] font-mono">
+            <Badge variant="secondary" className="text-[10px] font-mono tracking-[0.15em] bg-[#191b19] text-[#8a8070] border-[#1e2020]">
               {counts.tools} events
             </Badge>
           </CardHeader>
           <div className="flex-1 overflow-hidden">
             <ScrollArea className="h-full">
-              <div ref={feedRef} className="px-4 pb-4 space-y-0.5">
-                {events.map((event, i) => (
-                  <FeedItem key={i} event={event} />
-                ))}
+              <div ref={feedRef} className="px-4 pb-4">
+                <AnimatedList className="gap-1">
+                  {events.map((event, i) => (
+                    <AnimatedListItem key={`${event.timestamp}-${i}`}>
+                      <FeedItem event={event} />
+                    </AnimatedListItem>
+                  ))}
+                </AnimatedList>
               </div>
             </ScrollArea>
           </div>
@@ -273,10 +268,10 @@ export function LiveDashboard() {
 
         <Card className="flex flex-col min-h-0">
           <CardHeader className="flex-row items-center justify-between space-y-0 py-3 px-4 shrink-0">
-            <CardTitle className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+            <CardTitle className="section-header">
               Findings
             </CardTitle>
-            <Badge variant="secondary" className="text-[10px] font-mono">
+            <Badge variant="secondary" className="text-[10px] font-mono tracking-[0.15em] bg-[#191b19] text-[#8a8070] border-[#1e2020]">
               {counts.findings}
             </Badge>
           </CardHeader>
@@ -299,16 +294,16 @@ export function LiveDashboard() {
       <Card className="shrink-0">
         <CardHeader className="py-2.5 px-4">
           <div className="flex items-center justify-between">
-            <CardTitle className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+            <CardTitle className="section-header">
               MITRE ATT&CK Coverage
             </CardTitle>
-            <Badge variant="secondary" className="text-[10px] font-mono">
+            <Badge variant="secondary" className="text-[10px] font-mono tracking-[0.15em] bg-[#191b19] text-[#d4a017] border-[#1e2020]">
               {activeMitre.size} / {MITRE_TECHNIQUES.length}
             </Badge>
           </div>
         </CardHeader>
-        <CardContent className="px-4 pb-3">
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-x-6 gap-y-2.5">
+        <CardContent className="px-4 pb-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-x-8 gap-y-4">
             {Object.entries(
               MITRE_TECHNIQUES.reduce<Record<string, typeof MITRE_TECHNIQUES>>((acc, tech) => {
                 (acc[tech.tactic] ??= []).push(tech)
@@ -316,23 +311,35 @@ export function LiveDashboard() {
               }, {}),
             ).map(([tactic, techs]) => (
               <div key={tactic}>
-                <div className="text-[9px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/60 mb-1">
+                <div className="mission-label mb-2" style={{ fontSize: '8.5px', letterSpacing: '0.28em' }}>
                   {tactic}
                 </div>
                 <div className="flex flex-wrap gap-1.5">
-                  {techs.map(tech => (
-                    <Badge
-                      key={tech.id}
-                      variant={activeMitre.has(tech.id) ? 'destructive' : 'outline'}
-                      className={`font-mono text-[10px] transition-all duration-500 ${
-                        activeMitre.has(tech.id)
-                          ? 'shadow-sm shadow-red-500/20 glow-red'
-                          : 'opacity-30'
-                      }`}
-                    >
-                      {tech.id} {tech.name}
-                    </Badge>
-                  ))}
+                  {techs.map(tech => {
+                    const active = activeMitre.has(tech.id)
+                    return (
+                      <PulseOnActivate key={tech.id} active={active}>
+                        <span
+                          className={`inline-flex items-center gap-1.5 rounded-sm px-2 py-1 technical-mono text-[10px] transition-all duration-500 ${
+                            active ? '' : 'opacity-35'
+                          }`}
+                          style={{
+                            background: active ? 'color-mix(in srgb, #c0392b 12%, #141614)' : '#141614',
+                            border: active
+                              ? '1px solid color-mix(in srgb, #c0392b 50%, transparent)'
+                              : '1px solid #1e2020',
+                          }}
+                        >
+                          <span style={{ color: active ? '#d4a017' : '#8a8070' }} className="font-bold">
+                            {tech.id}
+                          </span>
+                          <span style={{ color: active ? '#e8e0d0' : '#8a8070' }}>
+                            {tech.name}
+                          </span>
+                        </span>
+                      </PulseOnActivate>
+                    )
+                  })}
                 </div>
               </div>
             ))}
@@ -344,6 +351,12 @@ export function LiveDashboard() {
 }
 
 function AttackChainCard({ activeChain }: { activeChain: Set<string> }) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const stepRefs = useMemo(
+    () => CHAIN_STEPS.map(() => createRef<HTMLDivElement>()),
+    [],
+  )
+
   return (
     <Card className="flex flex-col">
       <CardHeader className="py-2.5 px-4">
@@ -351,47 +364,95 @@ function AttackChainCard({ activeChain }: { activeChain: Set<string> }) {
           Attack Chain
         </CardTitle>
       </CardHeader>
-      <CardContent className="px-4 pb-3 flex-1 flex items-center">
-        <div className="flex items-start gap-0 overflow-x-auto w-full pb-1">
+      <CardContent className="px-4 pb-4 flex-1 flex items-center">
+        <div
+          ref={containerRef}
+          className="relative flex items-start justify-between w-full pb-1"
+        >
           {CHAIN_STEPS.map((step, i) => {
-            const active = activeChain.has(step.id)
-            const nextActive =
-              i < CHAIN_STEPS.length - 1 && activeChain.has(CHAIN_STEPS[i + 1].id)
+            const completed = activeChain.has(step.id)
+            const lastCompletedIdx = CHAIN_STEPS.reduce(
+              (acc, s, idx) => (activeChain.has(s.id) ? idx : acc),
+              -1,
+            )
+            const isFrontier = i === lastCompletedIdx
+            const circleClass = !completed
+              ? 'border-[#1e2020] bg-[#141614] text-[#8a8070]/40'
+              : isFrontier
+              ? 'border-[#d4a017] bg-[#d4a017]/20 text-[#d4a017] pulse-stage-gold-strong'
+              : 'border-[#d4a017]/70 bg-[#d4a017]/12 text-[#d4a017] pulse-stage-gold'
             return (
-              <div key={step.id} className="flex items-start shrink-0">
-                <div className="flex flex-col items-center gap-1.5">
-                  <div
-                    className={`flex h-8 w-8 items-center justify-center rounded-full border-2 text-[10px] font-bold transition-all duration-500 ${
-                      active
-                        ? 'border-red-500/60 bg-red-500/15 text-red-400 shadow-[0_0_20px_oklch(0.63_0.2_25/0.2)]'
-                        : 'border-border/40 bg-secondary/10 text-muted-foreground/30'
-                    }`}
-                  >
-                    {i + 1}
-                  </div>
-                  <span
-                    className={`text-[8.5px] font-semibold uppercase tracking-[0.08em] leading-tight text-center max-w-[52px] transition-colors duration-500 ${
-                      active ? 'text-red-400/80' : 'text-muted-foreground/30'
-                    }`}
-                  >
-                    {step.label}
-                  </span>
+              <div key={step.id} className="flex flex-col items-center gap-2 shrink-0 z-10">
+                <div
+                  ref={stepRefs[i]}
+                  className={`flex h-9 w-9 items-center justify-center rounded-full border-2 technical-mono text-[11px] font-bold transition-colors duration-500 ${circleClass}`}
+                >
+                  {i + 1}
                 </div>
-                {i < CHAIN_STEPS.length - 1 && (
-                  <div
-                    className={`w-4 h-0.5 mx-1 mt-[16px] rounded-full transition-all duration-500 ${
-                      active && nextActive
-                        ? 'bg-red-500/40 shadow-[0_0_8px_oklch(0.63_0.2_25/0.15)]'
-                        : 'bg-border/20'
-                    }`}
-                  />
-                )}
+                <span
+                  className={`text-[8.5px] font-semibold uppercase tracking-[0.14em] leading-tight text-center max-w-[58px] transition-colors duration-500 ${
+                    completed
+                      ? isFrontier
+                        ? 'text-[#d4a017]'
+                        : 'text-[#d4a017]/75'
+                      : 'text-[#8a8070]/35'
+                  }`}
+                >
+                  {step.label}
+                </span>
               </div>
+            )
+          })}
+          {CHAIN_STEPS.slice(0, -1).map((step, i) => {
+            const active = activeChain.has(step.id)
+            const nextActive = activeChain.has(CHAIN_STEPS[i + 1].id)
+            const flowing = active && nextActive
+            return (
+              <AnimatedBeam
+                key={`beam-${step.id}`}
+                containerRef={containerRef}
+                fromRef={stepRefs[i]}
+                toRef={stepRefs[i + 1]}
+                animated={flowing}
+                pathColor={flowing ? '#d4a017' : '#1e2020'}
+                pathOpacity={flowing ? 0.35 : 0.75}
+                pathWidth={flowing ? 2 : 1}
+                duration={2}
+                delay={i * 0.25}
+                gradientStartColor="#d4a017"
+                gradientStopColor="#e8e0d0"
+              />
             )
           })}
         </div>
       </CardContent>
     </Card>
+  )
+}
+
+function PulseOnActivate({
+  active,
+  children,
+}: {
+  active: boolean
+  children: React.ReactNode
+}) {
+  const controls = useAnimationControls()
+  const prev = useRef(active)
+  useEffect(() => {
+    if (!prev.current && active) {
+      controls.start({
+        scale: [1, 1.15, 1],
+        transition: { duration: 0.3, ease: 'easeOut' },
+      })
+    }
+    prev.current = active
+  }, [active, controls])
+
+  return (
+    <motion.span animate={controls} className="inline-block">
+      {children}
+    </motion.span>
   )
 }
 
@@ -404,31 +465,48 @@ function FeedItem({ event }: { event: InvestigationEvent }) {
 
   if (event.type === 'finding') {
     return (
-      <div className="flex items-start gap-3 rounded-md border border-amber-500/20 bg-amber-500/5 p-3 animate-in slide-in-from-bottom-2">
-        <span className="font-mono text-[11px] text-muted-foreground pt-0.5 shrink-0">{ts}</span>
+      <div
+        className="relative flex items-start gap-3 rounded-sm py-3 pl-4 pr-3"
+        style={{
+          background: 'color-mix(in srgb, #d4a017 7%, #141614)',
+          borderLeft: '3px solid #d4a017',
+        }}
+      >
+        <span className="technical-mono text-[9.5px] text-[#8a8070]/70 pt-1 shrink-0 tracking-wider">{ts}</span>
         <div className="min-w-0 flex-1">
-          <div className="text-sm font-semibold text-amber-400">{event.title}</div>
-          <div className="text-xs text-muted-foreground truncate">{event.interpretation}</div>
+          <div className="text-[13px] font-semibold text-[#e8e0d0] leading-snug">{event.title}</div>
+          <div className="text-[11px] text-[#8a8070] truncate mt-0.5">{event.interpretation}</div>
         </div>
-        <Badge variant="outline" className="text-amber-400 border-amber-400/30 bg-amber-500/5 text-[10px] shrink-0">
-          FINDING
-        </Badge>
+        <span className="finding-stamp">Finding</span>
       </div>
     )
   }
 
+  const isError = !event.success
+  const accent = isError ? '#c0392b' : '#d4a017'
+
   return (
-    <div className="flex items-start gap-3 rounded-md p-2.5 hover:bg-secondary/40 animate-in slide-in-from-bottom-2 transition-colors">
-      <span className="font-mono text-[11px] text-muted-foreground pt-0.5 shrink-0">{ts}</span>
+    <div
+      className="flex items-start gap-3 rounded-sm px-3 py-2 transition-colors hover:bg-[#191b19]"
+    >
+      <span className="technical-mono text-[9.5px] text-[#8a8070]/60 pt-1 shrink-0 tracking-wider">{ts}</span>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
-          <div className={`h-1.5 w-1.5 rounded-full shrink-0 ${event.success ? 'bg-emerald-400' : 'bg-red-400 pulse-live'}`} />
-          <span className="text-sm font-semibold text-foreground">{event.tool}</span>
+          <div
+            className={`h-1.5 w-1.5 rounded-full shrink-0 ${isError ? 'pulse-live' : ''}`}
+            style={{ background: accent }}
+          />
+          <span
+            className="technical-mono text-[12px] font-semibold tracking-wide"
+            style={{ color: isError ? '#c0392b' : '#e8e0d0' }}
+          >
+            {event.tool}
+          </span>
         </div>
-        <div className="font-mono text-xs text-muted-foreground truncate">{event.args}</div>
+        <div className="technical-mono text-[11px] text-[#8a8070] truncate mt-0.5">{event.args}</div>
       </div>
       {event.duration_ms > 0 && (
-        <span className="font-mono text-[11px] text-muted-foreground whitespace-nowrap shrink-0 tabular-nums">
+        <span className="technical-mono text-[9.5px] text-[#8a8070]/60 whitespace-nowrap shrink-0 pt-1 tracking-wider">
           {(event.duration_ms / 1000).toFixed(1)}s
         </span>
       )}
@@ -437,37 +515,42 @@ function FeedItem({ event }: { event: InvestigationEvent }) {
 }
 
 function FindingCard({ event }: { event: FindingEvent }) {
-  const colorMap = {
-    CONFIRMED: 'border-emerald-500/20 bg-emerald-500/5 hover:shadow-[0_0_20px_oklch(0.7_0.17_160/0.1)]',
-    INFERRED: 'border-amber-500/20 bg-amber-500/5 hover:shadow-[0_0_20px_oklch(0.75_0.15_85/0.1)]',
-    UNCERTAIN: 'border-red-500/20 bg-red-500/5 hover:shadow-[0_0_20px_oklch(0.63_0.2_25/0.1)]',
+  const toneMap = {
+    CONFIRMED: { color: '#27ae60', tilt: 'tilt-right' as const },
+    INFERRED: { color: '#d4a017', tilt: '' as const },
+    UNCERTAIN: { color: '#c0392b', tilt: 'tilt-right' as const },
   }
-  const badgeMap = {
-    CONFIRMED: 'text-emerald-400 border-emerald-500/30 bg-emerald-500/5',
-    INFERRED: 'text-amber-400 border-amber-500/30 bg-amber-500/5',
-    UNCERTAIN: 'text-red-400 border-red-500/30 bg-red-500/5',
-  }
+  const tone = toneMap[event.confidence]
 
   return (
     <div
-      className={`rounded-xl border p-3.5 transition-all duration-300 hover:scale-[1.01] ${colorMap[event.confidence]} animate-in slide-in-from-bottom-2`}
+      className="rounded-sm p-3.5 transition-all duration-300 hover:scale-[1.01] animate-in slide-in-from-bottom-2"
+      style={{
+        background: `color-mix(in srgb, ${tone.color} 7%, #141614)`,
+        border: `1px solid color-mix(in srgb, ${tone.color} 22%, #1e2020)`,
+      }}
     >
-      <Badge
-        variant="outline"
-        className={`mb-2 text-[10px] font-bold tracking-wider ${badgeMap[event.confidence]}`}
+      <span
+        className="finding-stamp mb-2"
+        style={{
+          color: tone.color,
+          borderColor: `color-mix(in srgb, ${tone.color} 55%, transparent)`,
+          background: `color-mix(in srgb, ${tone.color} 10%, transparent)`,
+          transform: tone.tilt === 'tilt-right' ? 'rotate(1.5deg)' : 'rotate(-1.5deg)',
+        }}
       >
         {event.confidence}
-      </Badge>
-      <div className="text-sm font-semibold text-foreground leading-snug mb-1.5">
+      </span>
+      <div className="text-[13px] font-semibold text-[#e8e0d0] leading-snug mb-1.5 mt-2">
         {event.title}
       </div>
       {event.observation && (
-        <div className="text-[11px] text-muted-foreground leading-relaxed mb-1">
+        <div className="text-[11px] text-[#8a8070] leading-relaxed mb-1.5">
           {event.observation}
         </div>
       )}
       {event.interpretation && (
-        <div className="text-[11px] text-muted-foreground/70 leading-relaxed font-mono">
+        <div className="technical-mono text-[10.5px] text-[#8a8070]/75 leading-relaxed">
           {event.interpretation}
         </div>
       )}
