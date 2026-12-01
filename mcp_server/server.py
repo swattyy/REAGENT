@@ -80,6 +80,7 @@ def _enrich_result(result: dict, tool_key: str) -> dict:
 # ---------------------------------------------------------------------------
 
 VOLATILITY_PLUGINS = [
+    "windows.info",
     "windows.pslist", "windows.pstree", "windows.psscan",
     "windows.cmdline", "windows.netscan", "windows.netstat",
     "windows.malfind", "windows.malware.malfind.Malfind",
