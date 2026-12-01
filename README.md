@@ -1,132 +1,88 @@
 # Reagent
 
-[![Tests](https://img.shields.io/badge/tests-113%20passing-brightgreen)](tests/)
-[![Tools](https://img.shields.io/badge/MCP%20tools-30-blue)](mcp_server/server.py)
-[![SIFT Tools](https://img.shields.io/badge/SIFT%20tools-200%2B-orange)](https://www.sans.org/tools/sift-workstation/)
+[![CI](https://github.com/swattyy/REAGENT/actions/workflows/ci.yml/badge.svg)](https://github.com/swattyy/REAGENT/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](https://python.org)
-[![Docker](https://img.shields.io/badge/docker-required-blue)](https://docker.com)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](pyproject.toml)
 
-An autonomous digital forensics and incident response (DFIR) agent. Reagent investigates memory dumps, disk images, network captures, and timelines through a custom MCP server that wraps 200+ SIFT Workstation tools with type-safe interfaces, forensic domain knowledge, and architectural security guardrails.
+Reagent is an autonomous digital forensics and incident response (DFIR) agent.
+Claude Code drives the investigation through a custom MCP server with 30 typed
+tools. Those tools call open-source forensic software from the
+[SANS SIFT Workstation](https://www.sans.org/tools/sift-workstation/) toolset
+(Volatility 3, The Sleuth Kit, Plaso, Zeek, tshark, YARA, libewf and Eric
+Zimmerman's tools) inside a Docker container. A command allowlist, argument
+checks, evidence-path enforcement and a JSONL audit log sit between the model
+and those tools, enforced in code rather than in the prompt.
 
-Built for the [SANS FIND EVIL! Hackathon 2026](https://findevil.devpost.com/) by [swatyy](https://github.com/swattyy).
+**Live demo:** [find-evil.vercel.app](https://find-evil.vercel.app) is the
+dashboard replaying the three recorded investigations (no live backend).
+
+Built by Skyler Watson ([@swattyy](https://github.com/swattyy)) for the
+[SANS FIND EVIL! Hackathon 2026](https://findevil.devpost.com/).
 
 ---
 
-## Table of Contents
+## Contents
 
-- [How It Works](#how-it-works)
-- [Architecture](#architecture)
-- [Setup Guide](#setup-guide)
-- [Usage](#usage)
+- [How it works](#how-it-works)
+- [Quick start](#quick-start)
+- [Running an investigation](#running-an-investigation)
 - [Results](#results)
-- [MCP Tools](#mcp-tools)
-- [Self-Correction](#self-correction)
-- [Forensic Knowledge Enrichment](#forensic-knowledge-enrichment)
+- [MCP tools](#mcp-tools)
 - [Guardrails](#guardrails)
-- [Cross-Case Knowledge Base](#cross-case-knowledge-base)
-- [Live Investigation Dashboard](#live-investigation-dashboard)
-- [Project Structure](#project-structure)
-- [Built With](#built-with)
+- [Self-correction](#self-correction)
+- [Forensic knowledge enrichment](#forensic-knowledge-enrichment)
+- [Cross-case knowledge base](#cross-case-knowledge-base)
+- [Session sandboxing](#session-sandboxing)
+- [Dashboard](#dashboard)
+- [Tests and CI](#tests-and-ci)
+- [Project structure](#project-structure)
+- [Built with](#built-with)
+- [License](#license)
 
 ---
 
-## How It Works
+## How it works
 
-Claude Code drives the investigation autonomously. A custom MCP server provides 30 forensic tools backed by the core [SANS SIFT Workstation](https://www.sans.org/tools/sift-workstation/) stack running inside a Docker container (Volatility 3, Sleuth Kit, Plaso, tshark, YARA, EWF tools, and more). Every tool response is enriched with domain knowledge (caveats, anomaly indicators, corroboration suggestions) from 17 forensic knowledge bases, so Claude interprets output with the context a senior analyst would have.
+There are two ways to run an investigation. Both use the same guardrail layer
+and audit log, inside the same container.
 
-```
-Examiner                Claude Code              MCP Server          SIFT Workstation
-   |                        |                        |                    (Docker)
-   |-- "Investigate this" ->|                        |                      |
-   |                        |-- detect evidence ---->|                      |
-   |                        |   type & playbook      |                      |
-   |                        |                        |                      |
-   |                        |-- query KB for ------->|                      |
-   |                        |   known IOCs           |                      |
-   |                        |                        |                      |
-   |                        |   [for each step]      |                      |
-   |                        |-- run tool ----------->|-- safe_exec() ------>|
-   |                        |                        |   (guardrails)       |
-   |                        |                        |<-- raw output -------|
-   |                        |<-- output + forensic --|                      |
-   |                        |   knowledge enrichment |                      |
-   |                        |                        |                      |
-   |                        |-- extract findings --->|                      |
-   |                        |-- cross-check KB ----->|                      |
-   |                        |                        |                      |
-   |                        |   [if tool fails]      |                      |
-   |                        |-- self-correct ------->|                      |
-   |                        |   tier 1/2/3 fallback  |                      |
-   |                        |                        |                      |
-   |                        |-- verify completion -->|                      |
-   |                        |-- ingest to KB ------->|                      |
-   |<-- report + ATT&CK ----|                        |                      |
-```
-
-## Architecture
+1. **Claude Code + MCP (LLM-driven).** Open the repo in Claude Code. It starts
+   the `sift-forensics` MCP server (`.mcp.json`), picks tools, reads their
+   output, follows leads, and writes findings labeled CONFIRMED, INFERRED or
+   UNCERTAIN.
+2. **Playbook CLI (deterministic, Docker only).** `investigate.sh` runs the
+   coordinator in `agents/`, which picks a playbook from the evidence type, runs
+   each step, retries failed steps through three fallback tiers, extracts
+   findings with pattern rules, and writes case files plus a PDF report. It
+   makes no LLM calls.
 
 ```mermaid
-graph TB
-    CC["Claude Code<br/>Reasoning Engine"]
-
-    subgraph coordinator ["Coordinator"]
-        PB["Playbook<br/>Sequencing"]
-        SC["Self-Correction<br/>3-Tier Fallback"]
-        CP["Completion<br/>Verification"]
+flowchart LR
+    CC["Claude Code"] -->|"MCP (stdio)"| MCP
+    subgraph container ["reagent-sift Docker container"]
+        MCP["MCP server<br/>30 tools"]
+        CLI["Playbook coordinator<br/>(agents.cli)"]
+        G["guardrails.safe_exec()<br/>allowlist · argument checks<br/>evidence paths · no shell"]
+        T["Forensic tools<br/>Volatility 3 · Sleuth Kit · Plaso<br/>Zeek · tshark · YARA · libewf"]
+        MCP --> G
+        CLI --> G
+        G --> T
     end
-
-    subgraph mcp ["MCP Server (30 Tools)"]
-        direction LR
-        MEM["Memory<br/>Volatility 3"]
-        DISK["Disk<br/>Sleuth Kit"]
-        NET["Network<br/>tshark"]
-        TL["Timeline<br/>Plaso"]
-        AUX["Analysis<br/>YARA, strings"]
-        SES["Session<br/>Sandbox"]
-        KBT["Knowledge<br/>Base"]
-    end
-
-    subgraph guardrails ["Guardrails (Code-Level)"]
-        AL["Allowlist<br/>38 binaries"]
-        AV["Arg Validation<br/>Injection blocking"]
-        AU["Audit Log<br/>JSONL + SHA-256"]
-    end
-
-    subgraph sift ["SIFT Stack (Docker container)"]
-        EV["Evidence files<br/>read-only mount"]
-        TOOLS["Core forensic tools<br/>Volatility 3, TSK, Plaso,<br/>tshark, YARA, EWF"]
-    end
-
-    FK["17 Forensic Knowledge Bases"]
-    KB["Cross-Case KB (SQLite)"]
-
-    CC --> coordinator
-    coordinator --> mcp
-    mcp --> guardrails
-    guardrails --> sift
-    FK -.->|enriches every response| mcp
-    KB -.->|live IOC correlation| coordinator
+    T --> E[("/evidence<br/>read-only mount")]
+    G --> A[("JSONL audit log<br/>+ evidence SHA-256")]
+    MCP -.-> KB[("Cross-case KB<br/>SQLite")]
+    CLI -.-> KB
+    A -.-> L["live/server.py<br/>WebSocket"] -.-> D["React dashboard"]
 ```
 
----
+## Quick start
 
-## Setup Guide
-
-Everything you need to go from zero to running forensic investigations.
-
-### Prerequisites
-
-| Requirement | Required | Download |
-|-------------|----------|----------|
-| **Docker Desktop** (or Docker Engine + Compose v2 on Linux) | Yes | [docker.com](https://www.docker.com/products/docker-desktop/) |
-| **Claude Code** | Yes | [claude.ai/claude-code](https://claude.ai/claude-code) (VS Code extension or CLI) |
-| **Git** | Yes | [git-scm.com](https://git-scm.com/downloads) |
-| **Node.js** | Optional (dashboard) | [nodejs.org](https://nodejs.org/) |
-
-> **Note**: You do NOT need to install any forensic tools manually. Volatility 3, Sleuth Kit, Plaso, tshark, YARA, EWF tools, and everything else ship inside the Docker image.
-
-### Step 1: Clone and Build
+| Requirement | Needed for |
+|-------------|------------|
+| [Docker](https://www.docker.com/products/docker-desktop/) with Compose v2 | Everything. All forensic tools ship in the image. |
+| [Claude Code](https://www.anthropic.com/claude-code) | The LLM-driven path only |
+| Node.js 20.19+ | The dashboard (optional) |
+| Python 3.10+ | Running the unit tests on the host (optional) |
 
 ```bash
 git clone https://github.com/swattyy/REAGENT.git
@@ -134,463 +90,362 @@ cd REAGENT
 bash setup.sh
 ```
 
-`setup.sh` is a thin wrapper that:
-
-1. Verifies Docker Desktop is installed and running
-2. Runs `docker compose build` to produce the `reagent-sift` image (~5–10 minutes the first time; cached after that)
-3. Runs the in-container healthcheck to verify Volatility, Sleuth Kit, Plaso, tshark, YARA, and EWF tools are all wired up
-4. Creates the host-side working directories (`test_data/`, `cases/`, `logs/`, `live/`)
-
-If you'd rather build by hand instead of using the wrapper:
+`setup.sh` checks that Docker is running, builds the `reagent-sift` image
+(Ubuntu 22.04; about 5 to 10 minutes the first time), runs the in-container
+healthcheck, creates the working directories, and runs a short smoke test
+against the bundled 25 KB Wireshark sample `test_data/http.cap`. To do it by
+hand:
 
 ```bash
 docker compose build
 docker compose run --rm --entrypoint /app/healthcheck.sh sift
 ```
 
-**Uninstall** is `docker compose down && docker rmi reagent-sift` — nothing else is installed on the host.
+Put evidence in `test_data/`. It is mounted read-only at `/evidence/` inside
+the container, so refer to files as `/evidence/<name>`. Supported types:
+memory dumps (`.vmem`, `.raw`, `.dmp`, `.lime`, `.mem`), disk images (`.E01`,
+`.dd`, `.img`, `.vhd`, `.vmdk`), network captures (`.pcap`, `.pcapng`), Plaso
+timelines (`.plaso`), Windows event logs (`.evtx`) and registry hives. See
+[`docs/GET_TEST_DATA.md`](docs/GET_TEST_DATA.md) for public datasets.
 
-### Step 2: Add Evidence Files
-
-Place your evidence files in the `test_data/` directory:
-
-```
-test_data/
-  memory.vmem          # Memory dumps (.vmem, .raw, .dmp, .lime, .mem)
-  disk.dd              # Disk images (.dd, .E01, .img, .vhd, .vmdk)
-  capture.pcap         # Network captures (.pcap, .pcapng)
-  timeline.plaso       # Plaso timelines (.plaso)
-```
-
-Evidence is always accessed **read-only**. Your evidence files are never modified.
-
-> **Sample case data** is available from SANS: [sansorg.egnyte.com/fl/HhH7crTYT4JK](https://sansorg.egnyte.com/fl/HhH7crTYT4JK)
-
-### Step 3: Open in Claude Code
-
-Open the `REAGENT` folder in VS Code with the [Claude Code extension](https://marketplace.visualstudio.com/items?itemName=anthropic.claude-code) installed.
-
-The MCP server connects automatically via `.mcp.json` — no manual server start needed. You should see `sift-forensics` in your MCP server list (check with `/mcp` in Claude Code).
-
-### Troubleshooting
+To remove everything: `docker compose down && docker rmi reagent-sift`.
 
 <details>
-<summary><b>Docker build fails</b></summary>
+<summary><b>Troubleshooting</b></summary>
 
-Check `docker-build.log` in the repo root — `setup.sh` redirects the full build output there. The most common failures are network-flakiness during the `apt-get` steps (rerun `bash setup.sh`) and the occasional buildkit snapshot race on Windows (`docker compose build` a second time clears it).
+- **Docker build fails.** `setup.sh` writes the full build log to
+  `docker-build.log`. Network errors during `apt-get` usually clear on a rerun.
+- **`sift-forensics` MCP server fails to connect.** Check that Docker is running
+  (`docker info`) and the image exists (`docker image ls reagent-sift`), then
+  restart Claude Code; it reads `.mcp.json` only at session start.
+- **Evidence not found from Git Bash on Windows.** MSYS rewrites leading-slash
+  paths. Prefix commands with `MSYS_NO_PATHCONV=1`.
+- **E01 images fail with "Unable to open source image".** The compose file
+  already grants `/dev/fuse` and `SYS_ADMIN` for `ewfmount`. Make sure every
+  segment file (`.E01`, `.E02`, ...) is under `test_data/`.
+- **Windows Defender flags evidence files.** Memory dumps contain malware
+  strings. Exclude `test_data/` from scanning, as on any forensic workstation.
+
 </details>
 
-<details>
-<summary><b>sift-forensics MCP failed to connect</b></summary>
+## Running an investigation
 
-1. Make sure Docker Desktop is running (`docker info` should succeed).
-2. Make sure the image exists: `docker image ls reagent-sift`. If not, run `docker compose build`.
-3. Confirm `.mcp.json` points at `docker compose run ...`. If you edited it, restore from git.
-4. Re-open Claude Code — it only re-reads `.mcp.json` on session start.
-</details>
-
-<details>
-<summary><b>Investigation can't find the evidence file</b></summary>
-
-If you're invoking the CLI from Git Bash on Windows, MSYS rewrites leading-slash paths — prefix with `MSYS_NO_PATHCONV=1`. Evidence paths inside the container always live under `/evidence/...` (the `./test_data` host directory is mounted read-only there).
-</details>
-
-<details>
-<summary><b>E01 disk images fail with "Unable to open source image"</b></summary>
-
-`docker-compose.yml` already ships `devices: [/dev/fuse]` and `cap_add: [SYS_ADMIN]` so `ewfmount` can expose E01 segments to Sleuth Kit. If this still fails, confirm Docker Desktop's WSL2 backend has FUSE support enabled (Settings → Resources → Advanced) and that the E01 file and all its segment files live under `./test_data/`.
-</details>
-
-<details>
-<summary><b>Start over from scratch</b></summary>
-
-```bash
-docker compose down
-docker rmi reagent-sift
-bash setup.sh
-```
-</details>
-
-<details>
-<summary><b>Tests fail</b></summary>
-
-```bash
-docker compose run --rm --entrypoint python3 sift -m pytest tests/ -v
-```
-
-All 113 tests should pass inside the container. Running pytest on the host works too, but only if you've manually installed Python deps with `pip install -r requirements.txt`.
-</details>
-
----
-
-## Usage
-
-### Run an Investigation
-
-**Option A — Claude Code (recommended).** Open the `REAGENT` folder in VS Code with the [Claude Code extension](https://marketplace.visualstudio.com/items?itemName=anthropic.claude-code) installed. The MCP server connects automatically via `.mcp.json` — check with `/mcp` in Claude Code. Then tell Claude what to do:
+**Claude Code (LLM-driven).** Open the folder in Claude Code (CLI or the VS Code
+extension) and check that `sift-forensics` is listed under `/mcp`. Then ask:
 
 ```
 Investigate /evidence/memory.vmem for signs of compromise
 ```
 
-**Option B — one-shot wrapper.** Runs the full investigation end-to-end: Docker coordinator, case artifacts, PDF report, and (if `REAGENT_VAULT` is set) an Obsidian vault note.
+`CLAUDE.md` and `case-template/CLAUDE.md` give Claude the evidence rules and a
+triage, survey, deep-dive, correlation and report methodology. To keep a case
+in its own folder:
+
+```bash
+bash new-case.sh CASE-001 /evidence/memory.vmem "Your Name"
+cd cases/CASE-001 && claude
+```
+
+**Playbook CLI (no LLM).**
 
 ```bash
 bash investigate.sh MY-CASE-001 /evidence/memory.vmem
 ```
 
-Output streams live in your terminal (per-step progress, findings as they're identified, elapsed time). It's also tee'd to `cases/MY-CASE-001/run.log`. Want a second view in another terminal?
+This streams progress to the terminal and to `cases/MY-CASE-001/run.log`. If
+`REAGENT_VAULT` points at an Obsidian vault, the case is also exported there as
+a note. To skip the wrapper:
 
 ```bash
-tail -f cases/MY-CASE-001/run.log          # Linux / macOS / Git Bash
-Get-Content -Wait -Tail 50 cases/MY-CASE-001/run.log   # PowerShell
-```
-
-**Option C — direct CLI.** Skip the wrapper and just run the coordinator:
-
-```bash
-MSYS_NO_PATHCONV=1 docker compose run --rm \
-  --entrypoint python3 sift \
+MSYS_NO_PATHCONV=1 docker compose run --rm --entrypoint python3 sift \
   -m agents.cli /evidence/memory.vmem --case MY-CASE-001
 ```
 
-(Drop the `MSYS_NO_PATHCONV=1` on Linux/macOS — it's only needed inside Git Bash on Windows.)
+There are six playbooks: memory, disk, network, timeline, Windows event log
+and registry. Evidence type is detected from 22 file extensions, using the
+file name to tell memory images from disk images for ambiguous ones such as
+`.img`.
 
-Claude will:
-1. Detect evidence type and select the appropriate playbook (memory, disk, network, or timeline)
-2. Triage with the right toolset (Volatility for memory, tshark for PCAPs, Sleuth Kit for disk, Plaso for timelines)
-3. Self-correct when tools fail (three-tier fallback)
-4. Extract findings with automated pattern detection
-5. Cross-check IOCs against the knowledge base for prior case correlation
-6. Verify all playbook steps completed before finishing
-7. Generate a structured report with MITRE ATT&CK mapping
-
-Each investigation lands the following artifacts on the host:
+Each CLI run writes:
 
 | Path | Content |
 |------|---------|
-| `cases/<CASE-ID>/report.json` | Raw `InvestigationReport` (audit trail) |
+| `cases/<CASE-ID>/report.json` | Full investigation record: tool runs, findings, self-corrections |
 | `cases/<CASE-ID>/report.txt` | Human-readable summary |
-| `cases/<CASE-ID>/case.json` | Dashboard-format case JSON (feeds the PDF + React UI) |
-| `cases/<CASE-ID>/progress.json` | Per-step coordinator progress |
-| `cases/<CASE-ID>/run.log` | Full stdout of the run (when invoked through `investigate.sh`) |
-| `reports/DFIR_Report_<CASE-ID>.pdf` | 13-section Mandiant/CrowdStrike-style PDF deliverable |
-
-### Start a Named Case (Optional)
-
-```bash
-bash new-case.sh CASE-001 /path/to/evidence "Your Name"
-cd cases/CASE-001
-claude    # Opens Claude Code scoped to this case
-```
-
-This creates a case directory with its own `CLAUDE.md` and MCP config, useful for organizing multi-case work.
-
-### Live Dashboard (Optional)
-
-```bash
-cd dashboard && npm run dev     # React UI at http://localhost:5173
-python live/server.py            # WebSocket server for real-time events
-```
-
-Watch tool calls and findings stream in real time as Claude investigates.
-
-### Run Tests
-
-```bash
-python -m pytest tests/ -v
-# 113 tests across guardrails, self-correction, coordinator, models,
-# evidence detection, FK enrichment, knowledge base, and sessions
-```
+| `cases/<CASE-ID>/case.json` | Dashboard-format case file (feeds the PDF and the dashboard) |
+| `cases/<CASE-ID>/progress.json` | Per-step progress |
+| `reports/DFIR_Report_<CASE-ID>.pdf` | PDF report: executive summary, timeline, findings, IOCs, ATT&CK mapping, audit trail, recommendations |
 
 ---
 
 ## Results
 
-### Case 1: SRL-2018 (Metasploit Intrusion)
+Reagent was tested on three public datasets. Cases 1 and 2 were investigated
+on 3 and 4 April 2026 with an earlier version of the toolset; Case 3 used the
+MCP server's network tools on 7 April 2026. The recorded findings, IOCs, ATT&CK
+mappings and condensed audit logs are in
+[`dashboard/public/cases/`](dashboard/public/cases/), and each case has a
+generated PDF in [`reports/`](reports/).
 
-Windows Server 2012 R2 memory dump, 2GB.
+| Case | Evidence | Findings | ATT&CK techniques |
+|------|----------|----------|-------------------|
+| SRL-2018: Metasploit intrusion | Windows Server 2012 R2 memory image, 2 GB | 7 (6 CONFIRMED, 1 INFERRED) | 14 |
+| nromanoff: Coreflood / Spinlock RAT | Windows 7 SP1 x86 memory image, 2 GB | 8 (6 CONFIRMED, 2 INFERRED) | 10 |
+| CTU-13 Scenario 1: Neris botnet | Network capture, 323K packets over 4.8 hours | 10 (10 CONFIRMED) | 12 |
 
-- WMI lateral movement to PowerShell download cradle to Meterpreter C2
-- C2 domain `squirreldirectory.com` decoded from base64 PowerShell payload
-- C2 server at `172.16.4.10:8080`
-- Compromised service account `shieldbase\spsql` with plaintext password in WMI commands
-- 7+ targeted hosts including domain controller, mail server, and workstations
-- Tools: PowerView, Metasploit RunAs32 stager, Meterpreter sysnative migration
-- 9/9 YARA rules matched, 14 MITRE ATT&CK techniques mapped
-- Self-correction: `pslist` returned empty, pivoted to `psscan` (pool tag scanning)
+**SRL-2018.** WMI execution with a compromised service account
+(`shieldbase\spsql`, plaintext password in the command line), a PowerShell
+download cradle and Metasploit stager, Meterpreter C2 to
+`squirreldirectory.com` and `172.16.4.10:8080`, PowerView reconnaissance, and
+lateral movement to 7+ hosts including the domain controller. When
+`windows.pslist` failed, the agent switched to `windows.psscan` (pool
+scanning).
 
-### Case 2: nromanoff (Coreflood RAT)
+**nromanoff.** A dropper (`a.exe`) launching a PyInstaller backdoor
+(`spinlock.exe`), C2 to `199.73.28.114:443` with a self-signed certificate, a
+fake `svchost.exe` running from `c:\windows\system32\dllhost\`, PsExec lateral
+movement, and Coreflood strings in memory. When `windows.handles` failed, the
+agent switched to a `filescan` search for the dllhost path.
 
-Windows 7 SP1 x86 memory dump.
+**CTU-13.** Infected host `147.32.84.165` with IRC C2 (`irc.zief.pl`), HTTP C2
+with hex-encoded check-ins, DGA lookups, six malware downloads, spam relay
+through public mail servers, and about 11 MB sent to `212.117.171.138`.
 
-- Dropper `a.exe` to `spinlock.exe` PyInstaller backdoor to PsExec lateral movement to Coreflood RAT
-- C2 at `199.73.28.114:443` with self-signed certificate
-- Persistence via fake `svchost.exe` at `c:\windows\system32\dllhost\svchost.exe`
-- 7/7 YARA rules matched
-- Self-correction: `handles` plugin failed, pivoted to `filescan`
-
-### Case 3: CTU-13 (Neris Botnet)
-
-Network capture, 323K packets over 4.8 hours.
-
-- Infected host `147.32.84.165` running Neris botnet
-- Multi-channel C2: IRC (`irc.zief.pl`), HTTP (`nucleardiscover.com`, `mewgost.com`, `finalcortex.com`)
-- DGA activity: `jidsfijw.com`, `ksdiiewj.com`, `fgiiawee.com`, `hcuewgbbnfdu1ew.com`
-- 6 malware executables downloaded from `nocomcom.com`, `coolnuff.com`, `ebatmoyhuy.com`
-- Spam relay infrastructure: MX lookups for gmail/hotmail/yahoo/aol, SMTP relay attempts
-- 11MB data exfiltration to `212.117.171.138`
-- Raw IP C2 on non-standard ports: `77.79.4.96:41422`, `60.199.114.56:10298`
-
-Full reports: [`docs/investigation_report.md`](docs/investigation_report.md) | [`docs/accuracy_report.md`](docs/accuracy_report.md)
-
-### Accuracy
-
-| Metric | Value |
-|--------|-------|
-| Findings | 15+ across 3 cases |
-| False positives | 0 |
-| Hallucinations | 0 |
-| YARA rules | 16/16 matched (100%) |
-| Self-corrections | 2+ documented |
-| Evidence integrity | Zero spoliation |
-| Tests | 113 passing |
+**How the results were checked.** Every finding was reviewed by hand against
+the tool output it cites, and no false positives were found. No ground-truth
+answer key was used, so this is a self-assessment. For the two memory cases,
+16 YARA rules ([`yara_rules/`](yara_rules/)) were written after the
+investigations from their findings and are recorded as matching the evidence;
+raw scan output is not included. Details:
+[`docs/accuracy_report.md`](docs/accuracy_report.md) (all three cases) and
+[`docs/investigation_report.md`](docs/investigation_report.md) (SRL-2018 write-up).
 
 ---
 
-## MCP Tools
+## MCP tools
 
-30 tools organized by forensic discipline:
+The server (`mcp_server/server.py`) exposes 30 tools:
 
-| Category | Tools | Description |
-|----------|-------|-------------|
-| **Memory** | `volatility_run` | Any Volatility 3 plugin. Defaults to Vol3's tab-separated text renderer so the coordinator's TSV extractors work; `csv`/`json` available on request. |
-| **Disk** | `disk_partitions`, `disk_list_files`, `disk_extract_file`, `disk_inode_info`, `disk_filesystem_info`, `disk_create_bodyfile` | Sleuth Kit: partition tables, file listing, extraction, inode metadata, timelines |
-| **Network** | `network_pcap_info`, `network_analyze_pcap`, `network_tshark_filter`, `network_dns_queries`, `network_http_hosts`, `network_connections_summary` | capinfos, Zeek logs, tshark filters, plus dedicated DNS/HTTP/connection analysis |
-| **Analysis** | `yara_scan`, `hash_evidence`, `extract_strings`, `search_evidence_strings`, `file_type`, `ewf_info`, `ewf_verify` | YARA scanning, SHA-256 hashing, string extraction, file identification, E01 support |
-| **Session** | `session_read`, `session_search` | Query into large tool outputs (200K+ tokens) without flooding the context window |
-| **Timeline** | `timeline_info`, `timeline_filter` | Plaso/log2timeline: timeline metadata, filtered event queries |
-| **Knowledge Base** | `kb_lookup_ioc`, `kb_search_iocs`, `kb_lookup_ttp`, `kb_list_cases`, `kb_check_text` | Cross-case IOC and TTP correlation with auto-extraction |
-| **Dashboard** | `emit_finding` | Stream findings to the live investigation dashboard in real time |
+| Category | Tools | What they call |
+|----------|-------|----------------|
+| Memory | `volatility_run` | Volatility 3, restricted to a list of Windows and Linux plugins |
+| Disk | `disk_partitions`, `disk_list_files`, `disk_extract_file`, `disk_inode_info`, `disk_filesystem_info`, `disk_create_bodyfile` | The Sleuth Kit (`mmls`, `fls`, `icat`, `istat`, `fsstat`) |
+| Network | `network_pcap_info`, `network_analyze_pcap`, `network_tshark_filter`, `network_dns_queries`, `network_http_hosts`, `network_connections_summary` | `capinfos`, Zeek, tshark |
+| Timeline | `timeline_info`, `timeline_filter` | Plaso (`pinfo.py`, `psort.py`) |
+| Analysis | `yara_scan`, `hash_evidence`, `extract_strings`, `search_evidence_strings`, `file_type`, `ewf_info`, `ewf_verify` | YARA, `sha256sum`, `strings`, `grep`, `file`, libewf |
+| Sessions | `session_read`, `session_search` | Large saved outputs (see below) |
+| Knowledge base | `kb_lookup_ioc`, `kb_search_iocs`, `kb_lookup_ttp`, `kb_list_cases`, `kb_check_text` | The cross-case SQLite database |
+| Dashboard | `emit_finding` | The live dashboard's findings feed |
 
----
+The Docker image also includes tools that only the playbooks use, such as
+EvtxECmd for event logs and RegRipper for registry hives.
 
-## Self-Correction
+## Guardrails
 
-When a tool fails, the agent retries through three tiers before moving on:
+Every forensic binary call goes through `safe_exec()` in
+[`mcp_server/guardrails.py`](mcp_server/guardrails.py):
 
 ```mermaid
-graph LR
-    F["Tool Fails"] --> T1["Tier 1: Format Change<br/>JSON → CSV → text"]
-    T1 -->|still fails| T2["Tier 2: Fallback Plugin<br/>17 plugin mappings"]
-    T2 -->|still fails| T3["Tier 3: String Search<br/>grep on raw evidence"]
-    T1 -->|works| OK["Continue<br/>Investigation"]
-    T2 -->|works| OK
-    T3 -->|works| OK
-    T3 -->|exhausted| GD["Log + Skip<br/>Graceful Degradation"]
+flowchart LR
+    TC["Tool call"] --> AL["Command allowlist<br/>40 entries"]
+    AL --> AV["Argument checks<br/>metacharacters, '..'"]
+    AV --> PV["Evidence path check<br/>/evidence/ only"]
+    PV --> SE["Subprocess<br/>list args, no shell"]
+    SE --> LOG["JSONL audit log<br/>+ evidence SHA-256"]
 ```
 
-If all three tiers fail, the agent logs the failure and continues with remaining steps.
+- **Command allowlist.** Only 40 allowlisted names (39 distinct binaries) can
+  run.
+- **Argument checks.** 26 denied substrings (`;`, `|`, `&&`, `$(`, backticks,
+  `>>`, `rm `, `curl `, `/proc/`, ...) plus standalone `>` and `<`, and `..`
+  in any non-flag argument.
+- **Evidence path check.** Every file passed as evidence must sit under
+  `/evidence/`, `/mnt/evidence/` or `/tmp/evidence/` after normalization, for
+  every tool. YARA rules may also come from `/app/yara_rules/`.
+- **No shell.** `asyncio.create_subprocess_exec` with an argument list, plus a
+  timeout on every call.
+- **Read-only evidence.** `docker-compose.yml` mounts `./test_data` at
+  `/evidence` with `:ro`.
+- **Audit log.** Every call is logged with its arguments, return code,
+  duration, output preview and the SHA-256 of each evidence file. Hashes are
+  cached by path, size and modification time and are recorded, not compared.
+
+The one call outside `safe_exec()` is `core/ewf.py`, which runs `ewfmount` and
+`fusermount` to expose E01 images to The Sleuth Kit; it validates the image
+path first. The bypass scenarios (command injection, argument injection, path
+traversal, prompt injection, evidence tampering) are in
+[`docs/bypass_testing.md`](docs/bypass_testing.md), and the code-level checks
+are covered by `tests/test_guardrails.py`.
+
+## Self-correction
+
+When a playbook step returns an error or empty output, the coordinator retries
+it up to three times, escalating through three tiers:
+
+1. **Format change** (Volatility): JSON output becomes text, CSV becomes JSON.
+2. **Fallback plugin:** 17 Volatility plugin mappings (below).
+3. **String search:** for process, network, command-line, malfind and DLL
+   plugins, search the raw evidence for related strings.
+
+If every tier fails, the step is logged and the investigation continues. Each
+retry is recorded in `report.json` and marked in the PDF report's audit trail.
 
 <details>
-<summary>All 17 fallback mappings</summary>
+<summary>The 17 fallback mappings (<code>core/self_correct.py</code>)</summary>
 
-| Original | Fallback | Reason |
-|----------|----------|--------|
-| `pslist` | `psscan` | Pool scanning finds hidden/unlinked processes |
-| `netscan` | `netstat` | Different kernel structures |
-| `handles` | `filescan` | Alternative file handle enumeration |
-| `dlllist` | `modules` | Kernel module list vs PEB list |
-| `envars` | `cmdline` | Environment variables vs command lines |
-| `hivelist` | `printkey` | Direct registry access |
-| `svcscan` | `pslist` | Service list from process list |
-| `modscan` | `modules` | Pool scanning vs linked list |
-| `driverscan` | `modules` | Driver scanning via module list |
-| `vadinfo` | `malfind` | VAD analysis via injection detection |
-| `netstat` | `netscan` | Reverse: pool scanning for connections |
-| `getsids` | `privileges` | Security context via privilege list |
-| `timeliner` | `pslist` | Timeline from process timestamps |
-| `dumpfiles` | `filescan` | File dump via scan results |
-| `printkey` | `hivelist` | Registry key from hive list |
-| `privileges` | `getsids` | Privileges from SID information |
-| `modules` | `modscan` | Linked list vs pool scanning |
+| Plugin | Falls back to |
+|--------|---------------|
+| `windows.info` | `windows.pslist` |
+| `windows.pslist` | `windows.psscan` |
+| `windows.psscan` | `windows.pslist` |
+| `windows.pstree` | `windows.pslist` |
+| `windows.netscan` | `windows.netstat` |
+| `windows.netstat` | `windows.netscan` |
+| `windows.dlllist` | `windows.modules` |
+| `windows.modules` | `windows.modscan` |
+| `windows.modscan` | `windows.modules` |
+| `windows.svcscan` | `windows.handles` |
+| `windows.handles` | `windows.svcscan` |
+| `windows.filescan` | `windows.dumpfiles` |
+| `windows.envars` | `windows.cmdline` |
+| `windows.cmdline` | `windows.envars` |
+| `windows.registry.printkey` | `windows.registry.hivelist` |
+| `windows.registry.hivelist` | `windows.registry.printkey` |
+| `windows.driverscan` | `windows.modules` |
 
 </details>
 
----
+## Forensic knowledge enrichment
 
-## Forensic Knowledge Enrichment
-
-Every tool response is enriched with context from 17 knowledge bases. This is injected at the MCP response level (not in the system prompt), so Claude sees it alongside the data it's interpreting.
-
-Example for `windows.malfind`:
+`agents/forensic_knowledge.py` holds 19 knowledge entries: 9 for common
+Volatility plugins and 10 for other tools. Responses from 11 MCP tools (and
+from the coordinator's steps) carry the matching entry's caveats, anomaly
+indicators and corroboration steps, so the model reads the context next to the
+data instead of in the system prompt. Excerpt for `windows.malfind`:
 
 ```json
 {
   "forensic_context": {
     "tool": "windows.malfind",
     "caveats": [
-      "FALSE POSITIVES are common: .NET CLR JIT-compiled code allocates RWX memory",
-      "Absence of malfind hits does NOT mean no malware"
+      "FALSE POSITIVES are common: .NET CLR JIT-compiled code, Java, and some legitimate apps allocate RWX memory.",
+      "Absence of malfind hits does NOT mean no malware — reflective DLL injection and other techniques can evade this."
     ],
     "anomaly_indicators": [
-      "MZ header (4D 5A) at the start of an RWX VAD",
-      "Multiple malfind hits in the same process"
+      "MZ header (4D 5A) at the start of an RWX VAD — strong indicator of injected PE",
+      "Multiple malfind hits in the same process — likely shellcode loader"
     ],
     "corroboration": {
-      "dump_and_scan": "Dump the process memory and run YARA rules against it",
-      "network_check": "Check if this process has network connections via netscan"
+      "dump_and_scan": "Dump the process memory and run YARA rules against it.",
+      "network_check": "Check if this process has network connections via netscan."
     }
   }
 }
 ```
 
----
+## Cross-case knowledge base
 
-## Guardrails
+Findings from each investigation go into a SQLite database
+(`core/knowledge_base.py`), with IOCs extracted automatically: IPv4 addresses,
+domains, MD5/SHA-1/SHA-256 hashes and email addresses, plus ATT&CK technique
+IDs. The coordinator checks the database before an investigation and checks
+each new finding against earlier cases; the five `kb_*` tools let Claude do
+the same on demand.
 
-Security is enforced in code, not prompts. Every tool call passes through a validation pipeline before reaching the SIFT Workstation:
+## Session sandboxing
 
-```mermaid
-graph LR
-    TC["Tool Call"] --> AL["Command<br/>Allowlist<br/>(38 binaries)"]
-    AL --> AV["Argument<br/>Validation<br/>(injection blocking)"]
-    AV --> PV["Path<br/>Enforcement<br/>(evidence dirs only)"]
-    PV --> SE["safe_exec()<br/>subprocess, no shell"]
-    SE --> LOG["Audit Log<br/>JSONL + SHA-256"]
-```
+When a tool's output exceeds 10,000 bytes, the full output is saved to a
+session file and the response carries a truncated preview plus a session ID.
+`session_read` returns a line range and `session_search` returns matching lines
+with line numbers, so a large Volatility scan does not flood the context
+window.
 
-- **Command allowlist**: Only 38 approved forensic binaries can execute
-- **No shell execution**: All commands use `subprocess` with argument lists, never `shell=True`
-- **Argument validation**: Blocks `&&`, `||`, `;`, `|`, backticks, `$(`, redirects, and path traversal
-- **Path enforcement**: Evidence files must be in allowed directories (read-only access)
-- **Audit logging**: Every tool call logged as structured JSONL with timestamps
-- **Evidence integrity**: SHA-256 hash computed before each tool execution to detect tampering
+## Dashboard
 
-30+ bypass scenarios tested (command injection, argument injection, path traversal, prompt injection, evidence spoliation). All blocked. See [`docs/bypass_testing.md`](docs/bypass_testing.md).
-
----
-
-## Cross-Case Knowledge Base
-
-Findings from each investigation are ingested into a SQLite database with auto-extracted IOCs (IPv4 addresses, domains, MD5/SHA1/SHA256 hashes, email addresses). During subsequent investigations, the agent checks every new finding against prior cases in real time.
-
-```mermaid
-graph LR
-    subgraph case_a ["Case A"]
-        FA["Finding: C2 at<br/>199.73.28.114"]
-    end
-    subgraph kb ["SQLite KB"]
-        IOC["IOCs"]
-        TTP["TTPs"]
-    end
-    subgraph case_b ["Case B"]
-        FB["New finding mentions<br/>199.73.28.114"]
-        HIT["Cross-case hit:<br/>seen in Case A"]
-    end
-
-    FA -->|auto-extract + ingest| IOC
-    FA -->|map techniques| TTP
-    IOC -->|live lookup| HIT
-    HIT --> FB
-```
-
-**Lifecycle:**
-
-1. **Pre-investigation**: Query KB for known IOCs related to the evidence
-2. **Mid-investigation**: Each finding is scanned for IOCs and checked against prior cases
-3. **Post-investigation**: All findings, IOCs, and TTPs are ingested for future reference
-4. **On-demand**: 5 MCP query tools available for manual lookups
-
----
-
-## Live Investigation Dashboard
-
-A React dashboard connects to the MCP server's audit log via WebSocket for real-time investigation monitoring.
+The React dashboard in [`dashboard/`](dashboard/) has a report view that loads
+a case file (findings, IOCs, ATT&CK mapping, timeline, audit log) and a live
+view that streams tool calls and findings during an investigation. The hosted
+copy at [find-evil.vercel.app](https://find-evil.vercel.app) shows the three
+recorded cases.
 
 ```bash
-cd dashboard && npm run dev     # React UI at http://localhost:5173
-python live/server.py            # WebSocket server (port 8800/8801)
+python live/server.py                  # WebSocket on :8801, simple HTML view on :8800
+cd dashboard && npm ci && npm run dev  # React UI on http://localhost:5173
 ```
 
-The dashboard shows tool calls as they execute, findings as they're identified, MITRE ATT&CK technique coverage lighting up in real time, and an attack chain progression tracker. KPI cards (tool calls, findings, confirmed, errors) carry sparklines for the event rhythm, a donut breaks down findings by confidence, and a tool-usage chart surfaces which tools are driving the investigation. Tool call events flow from the audit log (written by guardrails on every `safe_exec`). Finding events are emitted by Claude Code via the `emit_finding` MCP tool.
+`live/server.py` tails the audit log and the findings that `emit_finding`
+writes, and pushes them to connected dashboards.
 
-When no live investigation is running, the dashboard displays a pre-seeded SRL-2018 investigation as a demo.
+## Tests and CI
 
----
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
 
-## Session-Based Data Sandboxing
+The suite has 134 tests in 10 files covering the guardrails, coordinator,
+self-correction, models, evidence detection, knowledge enrichment, knowledge
+base, sessions, CLI and disk-finding clustering. Tool execution is mocked, so
+no Docker or SIFT tools are needed. Inside the container:
+`docker compose run --rm --entrypoint python3 sift -m pytest tests/ -v`.
 
-When a tool returns large output (over 10KB), the full data is written to a session file instead of flooding the context window. Two tools let the agent query into these sessions:
+[GitHub Actions](.github/workflows/ci.yml) runs the tests on Python 3.10 (the
+container's version) and 3.13, and lints and builds the dashboard.
 
-- `session_read(session_id, start_line, count)` reads specific line ranges
-- `session_search(session_id, pattern)` finds matching lines with regex support
-
-This handles outputs that would otherwise consume 200K+ tokens (common with Volatility scans on large memory dumps).
-
----
-
-## Project Structure
+## Project structure
 
 ```
 REAGENT/
 ├── mcp_server/
-│   ├── server.py              # 30 tools via FastMCP, FK enrichment, KB queries
-│   └── guardrails.py          # Allowlist, injection blocking, audit log, session sandbox
-│
+│   ├── server.py              # 30 MCP tools, knowledge enrichment, KB queries
+│   └── guardrails.py          # safe_exec: allowlist, argument and path checks, audit log, sessions
 ├── agents/
-│   ├── coordinator.py         # Playbook execution, self-correction, completion verification
-│   ├── forensic_knowledge.py  # 17 tool knowledge bases
-│   ├── playbooks.py           # Memory, disk, network, and timeline analysis workflows
+│   ├── coordinator.py         # Playbook runner, self-correction, finding extraction
+│   ├── playbooks.py           # Memory, disk, network, timeline, event log, registry playbooks
+│   ├── forensic_knowledge.py  # 19 tool knowledge entries
 │   ├── models.py              # Pydantic models (Finding, ToolRun, SelfCorrection)
-│   └── cli.py                 # CLI entry point
-│
+│   └── cli.py                 # CLI entry point (python -m agents.cli)
 ├── core/
-│   ├── evidence.py            # Evidence type detection (13 extensions → 5 types)
-│   ├── self_correct.py        # Three-tier retry with 17 fallback mappings
-│   ├── knowledge_base.py      # SQLite cross-case KB (IOCs, TTPs, YARA hits)
-│   ├── report.py              # Report generation + PDF bridge
-│   └── report_pdf.py          # Professional DFIR PDF reports (Mandiant-style)
-│
-├── dashboard/                 # React investigation dashboard (Vite + Tailwind)
-├── live/
-│   └── server.py              # WebSocket server for real-time dashboard events
-├── yara_rules/                # Custom YARA detection rules per case
-├── docs/                      # Investigation reports, accuracy report, bypass testing
-├── tests/                     # 113 tests across 8 files
-├── logs/                      # Structured JSONL audit logs
-├── cases/                     # Per-case artifacts (report.json/txt, case.json, progress.json, run.log)
-├── reports/                   # Generated DFIR_Report_<CASE-ID>.pdf deliverables
-├── tools/
-│   └── export_to_vault.py     # Host-side: push case results to Obsidian vault
-│
-├── Dockerfile                 # Ubuntu 22.04 + core SIFT toolkit (primary runtime)
-├── docker-compose.yml         # Volumes, FUSE device, SYS_ADMIN cap for ewfmount
-├── healthcheck.sh             # In-container tool verification script
-├── setup.sh                   # One-command `docker compose build` wrapper
-├── investigate.sh             # One-shot: Docker run + vault export, live streaming output
-├── new-case.sh                # Case directory scaffolding
+│   ├── tool_dispatch.py       # Playbook tool name -> safe_exec call
+│   ├── self_correct.py        # Three-tier retry logic and fallback mappings
+│   ├── evidence.py            # Evidence type detection
+│   ├── ewf.py                 # E01 mounting via ewfmount
+│   ├── knowledge_base.py      # Cross-case SQLite KB
+│   ├── live_emitter.py        # Findings feed for the live dashboard
+│   ├── report.py              # Case files and text/JSON reports
+│   └── report_pdf.py          # PDF report generation
+├── dashboard/                 # React + Vite + Tailwind dashboard
+├── live/                      # WebSocket server and simple live view
+├── case-template/CLAUDE.md    # Per-case investigation instructions for Claude
+├── yara_rules/                # YARA rules from the two memory cases
+├── reports/                   # Sample PDF reports for the three cases
+├── docs/                      # Accuracy, bypass testing, datasets, setup, architecture
+├── tests/                     # Unit tests (no Docker needed)
+├── tools/export_to_vault.py   # Optional Obsidian export
+├── test_data/http.cap         # 25 KB smoke-test capture
+├── Dockerfile                 # Ubuntu 22.04 + forensic toolset + MCP server
+├── docker-compose.yml         # Mounts, FUSE device and SYS_ADMIN for ewfmount
 ├── .mcp.json                  # Claude Code MCP server configuration
-└── requirements.txt           # Python dependencies
+├── setup.sh                   # Build, healthcheck, smoke test
+├── investigate.sh             # One-shot playbook run
+└── new-case.sh                # Case folder scaffolding
 ```
 
----
+## Built with
 
-## Built With
-
-| Component | Purpose | Link |
-|-----------|---------|------|
-| **Model Context Protocol** | Tool interface standard | [modelcontextprotocol.io](https://modelcontextprotocol.io/) |
-| **FastMCP** | MCP server framework | [github.com/jlowin/fastmcp](https://github.com/jlowin/fastmcp) |
-| **SANS SIFT Workstation** | 200+ forensic tools | [sans.org/tools/sift-workstation](https://www.sans.org/tools/sift-workstation/) |
-| **sift-saltstack** | SIFT installer for Docker/Ubuntu | [github.com/teamdfir/sift-saltstack](https://github.com/teamdfir/sift-saltstack) |
-| **Volatility 3** | Memory forensics framework | [github.com/volatilityfoundation/volatility3](https://github.com/volatilityfoundation/volatility3) |
-| **The Sleuth Kit** | Disk forensics toolkit | [sleuthkit.org](https://www.sleuthkit.org/) |
-| **Plaso / log2timeline** | Timeline generation | [github.com/log2timeline/plaso](https://github.com/log2timeline/plaso) |
-| **YARA** | Malware pattern matching | [virustotal.github.io/yara](https://virustotal.github.io/yara/) |
-| **Zimmerman EZ Tools** | Windows artifact parsing (.NET) | [ericzimmerman.github.io](https://ericzimmerman.github.io/) |
-
----
+| Component | Role |
+|-----------|------|
+| [Claude Code](https://www.anthropic.com/claude-code) | MCP client and reasoning engine for the LLM-driven path |
+| [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk) | MCP server (FastMCP API) |
+| [SANS SIFT Workstation](https://www.sans.org/tools/sift-workstation/) | Source of the forensic toolset; the Docker image installs a subset |
+| [Volatility 3](https://github.com/volatilityfoundation/volatility3) | Memory forensics |
+| [The Sleuth Kit](https://www.sleuthkit.org/) | Disk forensics |
+| [Plaso](https://github.com/log2timeline/plaso) | Timelines |
+| [Zeek](https://zeek.org/) and [tshark](https://www.wireshark.org/) | Network forensics |
+| [YARA](https://virustotal.github.io/yara/) | Pattern matching |
+| [Eric Zimmerman's tools](https://ericzimmerman.github.io/) | Windows artifact parsing |
+| [ReportLab](https://www.reportlab.com/) | PDF reports |
+| React, Vite, Tailwind CSS | Dashboard |
 
 ## License
 

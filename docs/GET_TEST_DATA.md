@@ -51,7 +51,7 @@ Full small-business compromise scenario — DC, DMZ FTP server, and workstation
 disk images plus a memory dump. Used by the authors to validate the
 investigation pipeline.
 
-- Source: https://www.cfreds.nist.gov/ (NIST Computer Forensic Reference Data Sets)
+- Source: https://cfreds.nist.gov/ (NIST Computer Forensic Reference Data Sets)
 - Size: ~15–25 GB compressed per host
 - Covers: disk forensics, memory forensics, lateral movement, persistence
 
@@ -85,7 +85,7 @@ Tiny PCAPs (KB-scale) to smoke-test network forensic tools.
 
 Broader reference corpus — disk images, memory, mobile, etc.
 
-- Source: https://www.cfreds.nist.gov/
+- Source: https://cfreds.nist.gov/
 
 ---
 
