@@ -1,11 +1,14 @@
 """
 Reagent — Custom MCP Server for SIFT Workstation Tools
 
-Wraps SIFT forensic CLI tools as type-safe MCP tools with:
-- Architectural guardrails (command allowlist, no shell=True)
-- Read-only evidence enforcement
-- Structured output parsing
-- Full audit logging
+Exposes 30 typed MCP tools that call open-source forensic tools from the
+SANS SIFT Workstation toolset (Volatility 3, The Sleuth Kit, Plaso, Zeek,
+tshark, YARA, libewf) inside the Docker container, with:
+- Code-level guardrails (command allowlist, argument checks, evidence-path
+  enforcement, no shell) via guardrails.safe_exec()
+- Evidence on a read-only mount
+- Structured output, session sandboxing for large results
+- JSONL audit logging
 
 Run: python mcp_server/server.py
 Configure in .mcp.json for Claude Code integration.
@@ -26,7 +29,13 @@ from pydantic import Field
 sys.path.insert(0, os.path.dirname(__file__))
 sys.path.insert(0, str(os.path.join(os.path.dirname(__file__), "..")))
 
-from guardrails import safe_exec, get_session_path, truncate_output, validate_evidence_path
+from guardrails import (
+    get_session_path,
+    safe_exec,
+    truncate_output,
+    validate_evidence_path,
+    validate_rules_path,
+)
 from agents.forensic_knowledge import TOOL_KNOWLEDGE
 from core.live_emitter import record_finding as live_record_finding
 from core.tool_dispatch import build_volatility_args
@@ -38,8 +47,9 @@ from core.tool_dispatch import build_volatility_args
 mcp = FastMCP(
     "sift-forensics",
     instructions=(
-        "SIFT Workstation forensic tools with architectural guardrails. "
-        "All tools enforce read-only evidence access and are audit-logged. "
+        "SIFT Workstation forensic tools with code-level guardrails. "
+        "Evidence is mounted read-only under /evidence/, tools reject paths "
+        "outside the evidence directories, and every call is audit-logged. "
         "Use these tools to analyze disk images, memory dumps, network "
         "captures, and log files."
     ),
@@ -265,6 +275,7 @@ async def timeline_info(
     result = await safe_exec(
         "pinfo.py",
         [plaso_file],
+        evidence_files=[plaso_file],
     )
     return result
 
@@ -289,6 +300,7 @@ async def timeline_filter(
         "psort.py",
         args,
         timeout=600,
+        evidence_files=[plaso_file],
     )
 
     return truncate_output(result)
@@ -463,7 +475,12 @@ async def yara_scan(
     target_path: Annotated[str, Field(description="File or directory to scan")],
     recursive: Annotated[bool, Field(description="Scan directories recursively")] = False,
 ) -> dict:
-    """Scan files against YARA rules for malware pattern matching."""
+    """Scan files against YARA rules for malware pattern matching.
+
+    Rules may live under /app/yara_rules/ (the repo's yara_rules/ folder,
+    mounted read-only) or in an evidence directory.
+    """
+    validate_rules_path(rules_path)
     args = []
     if recursive:
         args.append("-r")
@@ -473,6 +490,7 @@ async def yara_scan(
         "yara",
         args,
         timeout=600,
+        evidence_files=[target_path],
     )
     return _enrich_result(result, "yara_scan")
 
@@ -655,6 +673,7 @@ async def file_type(
     result = await safe_exec(
         "file",
         [file_path],
+        evidence_files=[file_path],
     )
     return result
 

@@ -23,6 +23,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from mcp_server.guardrails import validate_evidence_path
+
 # Extensions handled by ewfmount. Keep in sync with core/evidence.py disk map.
 _EWF_EXTS = {".e01", ".ex01", ".l01", ".lx01", ".s01"}
 
@@ -52,9 +54,15 @@ def ensure_raw(path: str) -> str:
 
     Raises RuntimeError if ewfmount fails — typically because FUSE isn't
     available in the container, which is an architectural prerequisite.
+    Raises ValueError if the image is outside the evidence directories.
+
+    ewfmount and fusermount are called directly rather than through
+    guardrails.safe_exec() because mounting is synchronous setup, not an
+    analysis step. The E01 path is still validated first.
     """
     if not is_ewf(path):
         return path
+    validate_evidence_path(path)
 
     cached = _MOUNTS.get(path)
     if cached and os.path.exists(cached):

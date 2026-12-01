@@ -1,23 +1,29 @@
 """
 Architectural guardrails for SIFT tool execution.
 
-This module is the SINGLE CHOKE POINT for all forensic CLI invocations.
-Every tool call goes through safe_exec(), which enforces:
+Every forensic tool call goes through safe_exec(), which enforces:
   1. Command allowlist (only approved binaries)
-  2. Argument validation (no shell injection patterns)
-  3. Path validation (evidence must exist, output in allowed dirs)
-  4. No shell=True (subprocess.run with list args only)
+  2. Argument validation (no shell injection patterns, no '..')
+  3. Evidence path validation (every file passed in evidence_files must sit
+     under one of EVIDENCE_DIRS)
+  4. No shell (asyncio.create_subprocess_exec with list args only)
   5. Timeouts (prevent hangs)
-  6. Audit logging (every invocation recorded)
+  6. Audit logging (every invocation recorded, with the SHA-256 of each
+     evidence file)
 
-These are ARCHITECTURAL guardrails — enforced in code, not prompts.
-The LLM cannot bypass them regardless of prompt injection.
+These guardrails are enforced in code, not in prompts, so a prompt-injected
+model cannot talk its way past them.
+
+One exception: core/ewf.py calls ewfmount and fusermount directly (list
+args, no shell) to manage FUSE mounts for E01 images. It validates the E01
+path against EVIDENCE_DIRS before mounting.
 """
 
 import asyncio
 import hashlib
 import json
 import os
+import posixpath
 import time
 import uuid
 from datetime import datetime, timezone
@@ -106,14 +112,17 @@ DENIED_SINGLE_CHARS: set[str] = {">", "<"}
 # ---------------------------------------------------------------------------
 # PATH CONFIGURATION
 # ---------------------------------------------------------------------------
-# Evidence directories (read-only access)
+# Evidence directories (read-only access). docker-compose.yml mounts the
+# host's ./test_data at /evidence (read-only).
 EVIDENCE_DIRS: list[str] = [
-    "/cases/",
     "/evidence/",
     "/mnt/evidence/",
-    "/home/",
     "/tmp/evidence/",
 ]
+
+# YARA rule files may also come from the repo's yara_rules/ directory,
+# which docker-compose.yml mounts read-only at /app/yara_rules.
+RULES_DIRS: list[str] = ["/app/yara_rules/"]
 
 # Output directories (write access allowed here only)
 OUTPUT_DIRS: list[str] = [
@@ -169,19 +178,44 @@ def validate_arguments(args: list[str]) -> list[str]:
     return args
 
 
-def validate_evidence_path(path: str) -> str:
-    """Ensure an evidence path exists and is within allowed directories.
+def _is_within(path: str, dirs: list[str]) -> str | None:
+    """Return the normalized path if it sits inside one of ``dirs``.
 
-    This is for INPUT paths (evidence files the tools read).
+    The path is normalized first, so ``/evidence/../etc/passwd`` resolves
+    to ``/etc/passwd`` and is rejected. Relative paths never match.
     """
-    resolved = str(PurePosixPath(path))
+    if not path or not path.startswith("/"):
+        return None
+    resolved = posixpath.normpath(path)
+    for d in dirs:
+        root = d.rstrip("/")
+        if resolved == root or resolved.startswith(root + "/"):
+            return resolved
+    return None
 
-    # Check it falls within at least one allowed evidence dir
-    allowed = any(resolved.startswith(d) for d in EVIDENCE_DIRS)
-    if not allowed:
+
+def validate_evidence_path(path: str) -> str:
+    """Ensure an evidence path is within the allowed evidence directories.
+
+    This is for INPUT paths (evidence files the tools read). safe_exec()
+    calls it for every entry in ``evidence_files``.
+    """
+    resolved = _is_within(path, EVIDENCE_DIRS)
+    if resolved is None:
         raise ValueError(
             f"Path '{path}' is outside allowed evidence directories: "
             f"{EVIDENCE_DIRS}"
+        )
+    return resolved
+
+
+def validate_rules_path(path: str) -> str:
+    """Ensure a YARA rules path is in the rules dir or an evidence dir."""
+    resolved = _is_within(path, RULES_DIRS + EVIDENCE_DIRS)
+    if resolved is None:
+        raise ValueError(
+            f"Rules path '{path}' is outside allowed directories: "
+            f"{RULES_DIRS + EVIDENCE_DIRS}"
         )
     return resolved
 
@@ -214,9 +248,11 @@ _HASH_CACHE: dict[tuple[str, int, int], str] = {}
 
 
 def hash_file(filepath: str) -> str | None:
-    """Compute SHA-256 hash of a file for integrity verification.
+    """Compute the SHA-256 of an evidence file for the audit log.
 
-    Cached per (path, size, mtime) for the lifetime of the process so
+    The hash is recorded, not compared: evidence integrity comes from the
+    read-only mount. Cached per (path, size, mtime) for the lifetime of the
+    process so
     repeated tool calls in one investigation don't re-hash the same
     multi-GB evidence file.
     """
@@ -398,33 +434,38 @@ async def safe_exec(
 ) -> dict:
     """Execute a forensic tool with full architectural guardrails.
 
-    This is the ONLY way tools are invoked. It enforces:
+    This is the only way forensic binaries are invoked (see the module
+    docstring for the ewfmount exception). It enforces:
     1. Command must be in the allowlist
     2. Arguments must pass injection checks
-    3. No shell=True — args passed as list
-    4. Timeout enforcement
-    5. Full audit logging
+    3. Every evidence file must be inside EVIDENCE_DIRS
+    4. No shell — args passed as a list
+    5. Timeout enforcement
+    6. Full audit logging
 
     Args:
         command: Tool name (must be in ALLOWED_COMMANDS)
         args: List of arguments (validated against injection patterns)
         timeout: Max execution time in seconds (default 300 = 5 min)
-        evidence_files: Optional list of evidence file paths to hash before execution
+        evidence_files: Evidence file paths the command reads. Each one is
+            validated against EVIDENCE_DIRS and its SHA-256 is recorded in
+            the audit log.
 
     Returns:
         dict with: stdout, stderr, return_code, command, duration_ms, evidence_hashes
     """
-    audit = get_audit_logger()
-
     binary = validate_command(command)
     safe_args = validate_arguments(args)
+    for ef in evidence_files or []:
+        validate_evidence_path(ef)
+
+    audit = get_audit_logger()
 
     evidence_hashes = {}
-    if evidence_files:
-        for ef in evidence_files:
-            file_hash = hash_file(ef)
-            if file_hash:
-                evidence_hashes[ef] = file_hash
+    for ef in evidence_files or []:
+        file_hash = hash_file(ef)
+        if file_hash:
+            evidence_hashes[ef] = file_hash
 
     cmd_list = [binary] + safe_args
 

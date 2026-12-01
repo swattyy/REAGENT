@@ -1,17 +1,22 @@
 """
-Tests for architectural guardrails.
+Tests for the code-level guardrails in mcp_server/guardrails.py.
 
-These tests verify that the guardrails CANNOT be bypassed,
-which is critical for hackathon judging criterion #4
-(Constraint Implementation — architectural > prompt-based).
+These check that the allowlist, argument checks and evidence-path
+enforcement hold no matter what arguments a (possibly prompt-injected)
+model passes to the tools.
 """
+
+import asyncio
+from unittest.mock import patch
 
 import pytest
 from mcp_server.guardrails import (
+    safe_exec,
     validate_command,
     validate_arguments,
     validate_evidence_path,
     validate_output_path,
+    validate_rules_path,
 )
 
 
@@ -122,9 +127,11 @@ class TestPathValidation:
     def test_allowed_evidence_paths(self):
         """Evidence in approved directories should pass."""
         valid_paths = [
-            "/cases/TEST-001/memory.vmem",
             "/evidence/disk.dd",
-            "/home/user/cases/evidence.E01",
+            "/evidence/case-01/memory.vmem",
+            "/mnt/evidence/image.E01",
+            "/tmp/evidence/mem.img",
+            "/evidence/",
         ]
         for path in valid_paths:
             result = validate_evidence_path(path)
@@ -134,13 +141,31 @@ class TestPathValidation:
         """Evidence paths outside allowed dirs should be blocked."""
         invalid_paths = [
             "/etc/passwd",
+            "/etc/shadow",
             "/root/.ssh/id_rsa",
+            "/home/user/.ssh/id_rsa",
             "/var/log/syslog",
             "/usr/bin/python",
+            "/evidence-other/disk.dd",
+            "evidence/disk.dd",
+            "",
         ]
         for path in invalid_paths:
             with pytest.raises(ValueError, match="outside allowed"):
                 validate_evidence_path(path)
+
+    def test_traversal_out_of_evidence_dir_blocked(self):
+        """'..' segments are normalized before the directory check."""
+        for path in ["/evidence/../etc/shadow", "/evidence/a/../../root/.bashrc"]:
+            with pytest.raises(ValueError, match="outside allowed"):
+                validate_evidence_path(path)
+
+    def test_rules_paths(self):
+        """YARA rules may come from the rules dir or an evidence dir."""
+        assert validate_rules_path("/app/yara_rules/case_srl2018.yar")
+        assert validate_rules_path("/evidence/custom.yar")
+        with pytest.raises(ValueError, match="outside allowed"):
+            validate_rules_path("/etc/shadow")
 
     def test_allowed_output_paths(self):
         """Output to approved directories should pass."""
@@ -199,3 +224,48 @@ class TestAttackScenarios:
             validate_command("chmod")
         with pytest.raises(ValueError):
             validate_command("chown")
+
+
+# ---------------------------------------------------------------------------
+# Evidence-path enforcement inside safe_exec and the MCP tools
+# ---------------------------------------------------------------------------
+
+class TestEvidencePathEnforcement:
+    """safe_exec must refuse evidence outside EVIDENCE_DIRS before spawning."""
+
+    def test_safe_exec_blocks_path_before_execution(self):
+        with patch("asyncio.create_subprocess_exec") as spawn:
+            with pytest.raises(ValueError, match="outside allowed"):
+                asyncio.run(
+                    safe_exec(
+                        "strings",
+                        ["-a", "/etc/shadow"],
+                        evidence_files=["/etc/shadow"],
+                    )
+                )
+            spawn.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "tool_name, kwargs",
+        [
+            ("extract_strings", {"file_path": "/etc/shadow"}),
+            ("hash_evidence", {"file_path": "/etc/shadow"}),
+            ("file_type", {"file_path": "/root/.ssh/id_rsa"}),
+            ("volatility_run", {"memory_dump": "/etc/passwd", "plugin": "windows.pslist"}),
+            ("disk_partitions", {"image_path": "/etc/passwd"}),
+            ("network_pcap_info", {"pcap_path": "/etc/passwd"}),
+            ("timeline_info", {"plaso_file": "/etc/passwd"}),
+            ("yara_scan", {"rules_path": "/app/yara_rules/x.yar", "target_path": "/etc/passwd"}),
+            ("yara_scan", {"rules_path": "/etc/shadow", "target_path": "/evidence/mem.img"}),
+            ("search_evidence_strings", {"file_path": "/etc/passwd", "pattern": "root"}),
+        ],
+    )
+    def test_mcp_tools_reject_paths_outside_evidence(self, tool_name, kwargs):
+        pytest.importorskip("mcp")
+        from mcp_server import server
+
+        tool = getattr(server, tool_name)
+        with patch("asyncio.create_subprocess_exec") as spawn:
+            with pytest.raises(ValueError, match="outside allowed"):
+                asyncio.run(tool(**kwargs))
+            spawn.assert_not_called()

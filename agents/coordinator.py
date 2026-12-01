@@ -1027,7 +1027,7 @@ class Coordinator:
             try:
                 tool_evidence_path = ensure_raw(evidence_path)
                 hash_path = evidence_path
-            except RuntimeError as e:
+            except (RuntimeError, ValueError) as e:
                 # Set the hard-abort flag so the main loop skips TSK steps
                 # and `_verify_completion` refuses to claim success. Without
                 # the flag we fall through to running mmls/fls on the raw

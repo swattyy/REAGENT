@@ -8,6 +8,7 @@ services:
     platform: linux/amd64
     volumes:
       - ./test_data:/evidence:ro
+      - ./yara_rules:/app/yara_rules:ro
       - ./cases:/app/cases
       - ./logs:/app/logs
       - ./live:/app/live
