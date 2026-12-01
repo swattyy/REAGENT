@@ -1,5 +1,6 @@
 /*
- * FIND EVIL! — YARA Rules for SRL-2018 Case
+ * Reagent — YARA Rules for SRL-2018 Case
+ * Written for the SANS FIND EVIL! Hackathon 2026 from the case findings
  * Generated from memory forensics investigation of base-file.shieldbase.lan
  * Evidence: base-file-memory.img (SHA256: 4c192e5dc751350777be5ca3dec8bd264baaba73e08e98d759825983b5ce22fd)
  */

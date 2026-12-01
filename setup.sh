@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ╔══════════════════════════════════════════════════════════════════╗
 # ║  REAGENT — One-Command Docker Setup                              ║
-# ║  Autonomous DFIR Investigation Agent for SANS FIND EVIL! 2026   ║
+# ║  Autonomous DFIR Investigation Agent                             ║
 # ║                                                                  ║
 # ║  Usage: bash setup.sh                                            ║
 # ║                                                                  ║

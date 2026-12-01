@@ -2,10 +2,9 @@
 
 Three-tier retry strategy:
   Tier 1: Same plugin, different output format (e.g., json→text)
-  Tier 2: Fallback plugin (e.g., pslist→psscan for DKOM evasion)
+  Tier 2: Fallback plugin (e.g., pslist→psscan, which scans pool tags
+          instead of walking the process list)
   Tier 3: Alternative approach (e.g., strings search instead of structured plugin)
-
-This is the #1 judging criterion (autonomous execution + self-correction).
 """
 from __future__ import annotations
 

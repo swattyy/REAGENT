@@ -1,5 +1,6 @@
 /*
- * FIND EVIL! — YARA Rules for nromanoff Win7 Investigation
+ * Reagent — YARA Rules for nromanoff Win7 Investigation
+ * Written for the SANS FIND EVIL! Hackathon 2026 from the case findings
  * Generated from memory forensics investigation of win7-32-nromanoff
  * Evidence: win7-32-nromanoff-memory-raw.001
  */
