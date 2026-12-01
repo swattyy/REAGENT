@@ -58,7 +58,7 @@ and audit log, inside the same container.
 
 ```mermaid
 flowchart LR
-    CC["Claude Code"] -->|"MCP (stdio)"| MCP
+    CC["Claude Code"]
     subgraph container ["reagent-sift Docker container"]
         MCP["MCP server<br/>30 tools"]
         CLI["Playbook coordinator<br/>(agents.cli)"]
@@ -68,6 +68,7 @@ flowchart LR
         CLI --> G
         G --> T
     end
+    CC -->|"MCP (stdio)"| MCP
     T --> E[("/evidence<br/>read-only mount")]
     G --> A[("JSONL audit log<br/>+ evidence SHA-256")]
     MCP -.-> KB[("Cross-case KB<br/>SQLite")]
