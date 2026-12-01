@@ -15,7 +15,7 @@ Sections follow the standard structure used by top IR firms:
    10. Self-Correction Log (unique to Reagent — shows agent resilience)
    11. Tool Execution Audit Trail
    12. Recommendations
-   13. Appendix: Evidence Integrity Verification
+   13. Appendix: Evidence Integrity Statement
 
 Usage:
     from core.report_pdf import generate_report_pdf
@@ -230,7 +230,7 @@ def generate_report_pdf_from_case(
     Returns:
         Path to generated PDF.
     """
-    with open(case_path) as f:
+    with open(case_path, encoding="utf-8") as f:
         case = json.load(f)
 
     os.makedirs(output_dir, exist_ok=True)
@@ -270,9 +270,9 @@ def generate_report_pdf_from_case(
     story.append(_kv_table(meta))
     story.append(Spacer(1, 30))
     story.append(Paragraph(
-        "This report was generated autonomously by the Reagent DFIR agent. All findings "
-        "are traceable to specific tool outputs and evidence artifacts. Evidence was accessed "
-        "read-only with SHA-256 integrity verification. No evidence was modified during analysis.",
+        "This report was generated autonomously by the Reagent DFIR agent. Each finding "
+        "names the tool output it is based on. Evidence was accessed through a read-only "
+        "mount, and the SHA-256 of each evidence file was recorded in the audit log.",
         _s("caption", fontSize=8, textColor=INK_3)
     ))
 
@@ -324,19 +324,20 @@ def generate_report_pdf_from_case(
     story.extend(_section("SCOPE & METHODOLOGY"))
     story.append(Paragraph("Scope &amp; Methodology", _s("h1")))
     story.append(Paragraph(
-        "This investigation was conducted using the Reagent autonomous DFIR agent, which "
-        "operates through a custom MCP server wrapping 200+ SIFT Workstation forensic tools. "
-        "All tools execute within a Docker container with read-only evidence mounts.",
+        "This investigation was conducted using the Reagent autonomous DFIR agent. Its tools "
+        "call open-source forensic utilities from the SANS SIFT Workstation toolset "
+        "(Volatility 3, The Sleuth Kit, Plaso, Zeek, tshark, YARA) inside a Docker container "
+        "with a read-only evidence mount.",
         _s("body")
     ))
     story.append(Spacer(1, 6))
     story.append(_kv_table([
         ("Evidence Type", case.get("os", "N/A")),
         ("Evidence File", case.get("evidence", "N/A")),
-        ("Analysis Platform", "SANS SIFT Workstation (Docker)"),
-        ("Agent", "Reagent v1.0 (Claude Code + FastMCP)"),
-        ("Guardrails", "5-layer: command allowlist (38 binaries), argument injection blocking, path enforcement, safe execution, SHA-256 audit trail"),
-        ("Evidence Handling", "Read-only Docker mount. SHA-256 hash verified before each tool execution. Zero evidence modification."),
+        ("Analysis Platform", "Docker container with SIFT toolset utilities"),
+        ("Agent", case.get("agent", "Reagent")),
+        ("Guardrails", "Command allowlist, argument injection blocking, evidence-path enforcement, no-shell execution, JSONL audit log"),
+        ("Evidence Handling", "Read-only Docker mount (:ro). SHA-256 of each evidence file recorded in the audit log."),
     ]))
 
     story.append(Spacer(1, 10))
@@ -346,7 +347,8 @@ def generate_report_pdf_from_case(
     if audit:
         story.append(Paragraph("Tools Employed", _s("h2")))
         tool_names = sorted(set(
-            e.get("cmd", "").split()[0].split("/")[-1] for e in audit if e.get("cmd", "")
+            e.get("cmd", "").split()[0].split("/")[-1] for e in audit
+            if e.get("cmd", "") and not e.get("selfCorrect")
         ))
         story.append(Paragraph(", ".join(tool_names), _s("mono")))
 
@@ -362,7 +364,7 @@ def generate_report_pdf_from_case(
         ("Subject Host", f'{case.get("host", "")} / {case.get("ip", "")}'),
         ("Operating System", case.get("os", "N/A")),
         ("Acquisition Date", case_date),
-        ("Integrity", "SHA-256 verified before each tool execution"),
+        ("Integrity", "Read-only mount; SHA-256 recorded in the audit log"),
     ]))
 
     story.append(Spacer(1, 14))
@@ -563,10 +565,10 @@ def generate_report_pdf_from_case(
     story.extend(_section("APPENDIX"))
     story.append(Paragraph("Evidence Integrity Statement", _s("h2")))
     story.append(Paragraph(
-        "All evidence was accessed in read-only mode via Docker volume mount with the :ro flag. "
-        "SHA-256 hash values were computed before each tool execution and compared against baseline "
-        "values. No hash discrepancies were detected during the investigation. The evidence files "
-        "remain unmodified and forensically sound.",
+        "All evidence was accessed through a Docker volume mounted read-only (:ro), so the "
+        "analysis tools could not modify it. The first time a tool read an evidence file, its "
+        "SHA-256 was recorded in the JSONL audit log, then cached by path, size and modification "
+        "time. The hashes are recorded for reference; they are not automatically compared.",
         _s("body")
     ))
     story.append(Spacer(1, 10))

@@ -14,3 +14,10 @@ Dockerfile text eol=lf
 Makefile   text eol=lf
 .gitignore text eol=lf
 .gitattributes text eol=lf
+
+# Binary files: never convert line endings (CRLF conversion corrupts PDF
+# cross-reference offsets).
+*.pdf binary
+*.png binary
+*.cap binary
+*.pcap binary

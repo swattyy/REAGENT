@@ -413,5 +413,6 @@ def investigation_report_to_case_json(
         "yaraRules": [],
         "auditLog": audit_log,
         "liveEvents": [],
+        "agent": "Reagent playbook coordinator (agents.cli)",
     }
     return case
