@@ -13,7 +13,12 @@ identical regardless of who calls them.
 """
 from __future__ import annotations
 
+import re
+
 from mcp_server.guardrails import safe_exec
+
+# Matching lines returned by the tier-3 string search.
+_STRING_SEARCH_MAX = 100
 
 
 def build_volatility_args(
@@ -150,15 +155,8 @@ async def run_tool(
         return await safe_exec("psort.py", exec_args, evidence_files=[hash_target], timeout=600)
 
     elif tool_name == "search_evidence_strings":
-        # Tier 3 fallback — run strings search via safe_exec
-        pattern = args.get("pattern", "")
-        grep_args = ["-a", "-i"]
-        if args.get("regex"):
-            grep_args.append("-P")
-        else:
-            grep_args.append("-F")
-        grep_args += ["-m", "100", pattern, evidence_path]
-        return await safe_exec("grep", grep_args, timeout=300, evidence_files=[hash_target])
+        # Tier 3 fallback — search the raw evidence for a pattern
+        return await _search_strings(evidence_path, hash_target, args)
 
     elif tool_name == "log_evtx_parse":
         # EvtxECmd writes CSV to an output dir. We give it a session-like
@@ -175,3 +173,38 @@ async def run_tool(
 
     else:
         raise ValueError(f"Unknown tool: {tool_name}")
+
+
+async def _search_strings(evidence_path: str, hash_target: str, args: dict) -> dict:
+    """Search raw evidence for a pattern (self-correction tier 3).
+
+    Uses ``grep -a`` when the pattern passes the argument checks. Patterns
+    with regex alternation (``a|b``) trip the shell-metacharacter check, so
+    for those we run ``strings`` through safe_exec and filter in Python; the
+    pattern itself never reaches a command line. An invalid evidence path
+    still raises, because the strings call validates the same path.
+    """
+    pattern = args.get("pattern", "")
+    regex = bool(args.get("regex"))
+    grep_args = ["-a", "-i", "-P" if regex else "-F",
+                 "-m", str(_STRING_SEARCH_MAX), pattern, evidence_path]
+    try:
+        return await safe_exec("grep", grep_args, timeout=300, evidence_files=[hash_target])
+    except ValueError:
+        pass
+
+    result = await safe_exec(
+        "strings", ["-a", "-n", "6", evidence_path],
+        timeout=600, evidence_files=[hash_target],
+    )
+    if regex:
+        matches = re.compile(pattern, re.IGNORECASE).search
+    else:
+        needle = pattern.lower()
+
+        def matches(line: str) -> bool:
+            return needle in line.lower()
+
+    hits = [line for line in result["stdout"].splitlines() if matches(line)]
+    result["stdout"] = "\n".join(hits[:_STRING_SEARCH_MAX])
+    return result

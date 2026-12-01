@@ -1,5 +1,15 @@
+import asyncio
+from unittest.mock import AsyncMock, patch
+
 import pytest
-from core.self_correct import should_retry, get_alternative_approach, ToolResult
+from core.self_correct import (
+    ALTERNATIVE_APPROACHES,
+    ToolResult,
+    get_alternative_approach,
+    should_retry,
+)
+from core.tool_dispatch import run_tool
+from mcp_server import guardrails
 
 
 class TestShouldRetry:
@@ -85,3 +95,47 @@ class TestAlternativeApproach:
         )
         alt = get_alternative_approach(result)
         assert alt is None
+
+
+class _FakeProc:
+    returncode = 0
+
+    def __init__(self, stdout: bytes):
+        self._stdout = stdout
+
+    async def communicate(self):
+        return self._stdout, b""
+
+    def kill(self):
+        pass
+
+
+class TestTier3StringSearch:
+    """Tier-3 patterns use regex alternation, which the argument checks
+    reject for grep. The dispatcher must fall back to strings + Python
+    filtering instead of failing the step."""
+
+    def test_alternation_pattern_falls_back_to_strings(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(guardrails, "_audit_logger", guardrails.AuditLogger(str(tmp_path)))
+        spawn = AsyncMock(return_value=_FakeProc(b"noise\nC:\\Windows\\svchost.exe\nmore\nLSASS.EXE\n"))
+        alt = ALTERNATIVE_APPROACHES["windows.pslist"]
+        with patch("asyncio.create_subprocess_exec", spawn):
+            result = asyncio.run(run_tool(alt["tool"], "/evidence/mem.img", alt["args"]))
+        assert spawn.call_count == 1
+        assert spawn.call_args.args[0] == "strings"
+        assert result["stdout"].splitlines() == ["C:\\Windows\\svchost.exe", "LSASS.EXE"]
+
+    def test_plain_pattern_uses_grep(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(guardrails, "_audit_logger", guardrails.AuditLogger(str(tmp_path)))
+        spawn = AsyncMock(return_value=_FakeProc(b"foo.dll\n"))
+        with patch("asyncio.create_subprocess_exec", spawn):
+            asyncio.run(run_tool("search_evidence_strings", "/evidence/mem.img",
+                                 {"pattern": "kernel32", "regex": False}))
+        assert spawn.call_args.args[0] == "grep"
+
+    def test_bad_evidence_path_still_rejected(self):
+        with patch("asyncio.create_subprocess_exec") as spawn:
+            with pytest.raises(ValueError, match="outside allowed"):
+                asyncio.run(run_tool("search_evidence_strings", "/etc/shadow",
+                                     {"pattern": "root|admin", "regex": True}))
+            spawn.assert_not_called()
