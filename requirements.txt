@@ -1,23 +1,11 @@
-# Reagent — Python Dependencies
-# MCP Server
+# Reagent runtime dependencies (installed in the Docker image)
+
+# MCP server (the FastMCP API ships in the official MCP Python SDK)
 mcp>=1.27,<2
-fastmcp>=3.2,<4
 pydantic>=2.12,<3
-
-# Forensics tool wrappers
-python-magic>=0.4
-yara-python>=4.5
-
-# Logging & audit
-structlog>=25.1
-rich>=14.0
 
 # Live dashboard server
 websockets>=16.0,<17
 
 # PDF report generation
 reportlab>=4.4,<5
-
-# Testing
-pytest>=9.0,<10
-pytest-asyncio>=1.0,<2

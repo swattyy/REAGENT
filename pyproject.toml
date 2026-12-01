@@ -1,0 +1,13 @@
+[project]
+name = "reagent"
+version = "1.0.0"
+description = "Autonomous DFIR agent: an MCP server over SIFT Workstation forensic tools, driven by Claude Code"
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "Skyler Watson" }]
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_default_fixture_loop_scope = "function"

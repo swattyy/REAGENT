@@ -160,8 +160,10 @@ RUN git clone --depth 1 https://github.com/keydet89/RegRipper3.0.git /opt/regrip
 # ── 8. Reagent MCP server ────────────────────────────────────────────────
 WORKDIR /app
 
-COPY requirements.txt ./
-RUN pip3 install --no-cache-dir -r requirements.txt
+# requirements-dev.txt adds pytest so the test suite can also run in the
+# container (tests/ is copied below).
+COPY requirements.txt requirements-dev.txt ./
+RUN pip3 install --no-cache-dir -r requirements-dev.txt
 
 COPY mcp_server/ ./mcp_server/
 COPY agents/ ./agents/

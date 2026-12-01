@@ -1,0 +1,4 @@
+# Test dependencies. The unit tests need no Docker or SIFT tools.
+-r requirements.txt
+pytest>=9.0,<10
+pytest-asyncio>=1.0,<2
