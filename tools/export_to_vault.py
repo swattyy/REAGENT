@@ -1,12 +1,15 @@
-"""Export a finished REAGENT case into the Obsidian vault.
+"""Export a finished REAGENT case as a note in an Obsidian vault (optional).
 
 Runs on the host (not in the container) because the vault lives on the user's
 filesystem outside the project. Reads ``cases/<CASE-ID>/report.json`` and
 writes ``projects/reagent/cases/<CASE-ID>.md`` into the vault.
 
+The vault is taken from ``--vault`` or the ``REAGENT_VAULT`` environment
+variable. There is no default: without either, nothing is written.
+
 Usage:
-    python tools/export_to_vault.py NROMANOFF-001
-    python tools/export_to_vault.py NFURY-001 --vault "C:/path/to/other-vault"
+    REAGENT_VAULT=~/notes python tools/export_to_vault.py NROMANOFF-001
+    python tools/export_to_vault.py NFURY-001 --vault "/path/to/vault"
 """
 from __future__ import annotations
 
@@ -17,7 +20,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-DEFAULT_VAULT = Path(os.environ.get("REAGENT_VAULT", r"<local-path>"))
+DEFAULT_VAULT = os.environ.get("REAGENT_VAULT", "")
 CASES_SUBDIR = Path("projects/reagent/cases")
 
 
@@ -64,9 +67,7 @@ def _render(report: dict) -> str:
         f"evidence_type: {report.get('evidence_type','unknown')}",
         "project: reagent",
         "tags:",
-        "  - cybersec",
-        "  - hackathon",
-        "  - sans",
+        "  - dfir",
         "  - forensics",
         f"  - {report.get('evidence_type','')}-analysis" if report.get("evidence_type") else "",
         "---",
@@ -118,7 +119,7 @@ def _render(report: dict) -> str:
         f"- `cases/{case_id}/report.json`",
         f"- `cases/{case_id}/progress.json`",
         "",
-        "#cybersec #hackathon #sans #forensics",
+        "#dfir #forensics",
         "",
     ]
     return "\n".join(l for l in lines if l is not None)
@@ -139,13 +140,23 @@ def export(case_id: str, project_root: Path, vault: Path) -> Path:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("case_id", help="Case directory name (e.g. NROMANOFF-001)")
-    ap.add_argument("--vault", default=str(DEFAULT_VAULT), help="Obsidian vault root")
+    ap.add_argument(
+        "--vault",
+        default=DEFAULT_VAULT,
+        help="Obsidian vault root (defaults to $REAGENT_VAULT)",
+    )
     ap.add_argument(
         "--project-root",
         default=str(Path(__file__).resolve().parent.parent),
         help="REAGENT project root (contains cases/)",
     )
     args = ap.parse_args()
+    if not args.vault:
+        print(
+            "[vault-export] no vault configured (set REAGENT_VAULT or pass --vault); skipping",
+            file=sys.stderr,
+        )
+        return 0
     try:
         path = export(args.case_id, Path(args.project_root), Path(args.vault))
     except FileNotFoundError as e:
