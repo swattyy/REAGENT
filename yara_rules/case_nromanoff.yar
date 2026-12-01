@@ -7,7 +7,7 @@
 rule Spinlock_PyInstaller_Backdoor {
     meta:
         description = "PyInstaller-compiled Python backdoor spinlock.exe with .pkg payload"
-        author = "FIND_EVIL"
+        author = "Reagent"
         case = "nromanoff-win7"
         mitre = "T1059.006, T1027.002"
         severity = "critical"
@@ -28,7 +28,7 @@ rule Spinlock_PyInstaller_Backdoor {
 rule Spinlock_C2_SSL_Cert {
     meta:
         description = "Self-signed SSL certificate for C2 server 199.73.28.114 with garbage org fields"
-        author = "FIND_EVIL"
+        author = "Reagent"
         case = "nromanoff-win7"
         mitre = "T1573.002, T1071.001"
         severity = "critical"
@@ -43,7 +43,7 @@ rule Spinlock_C2_SSL_Cert {
 rule Fake_Svchost_Wrong_Path {
     meta:
         description = "Fake svchost.exe running from illegitimate path under dllhost subdirectory"
-        author = "FIND_EVIL"
+        author = "Reagent"
         case = "nromanoff-win7"
         mitre = "T1036.004, T1036.005"
         severity = "critical"
@@ -59,22 +59,23 @@ rule Fake_Svchost_Wrong_Path {
 rule Dropper_A_Exe {
     meta:
         description = "Generic dropper a.exe — suspiciously named single-letter executable"
-        author = "FIND_EVIL"
+        author = "Reagent"
         case = "nromanoff-win7"
         mitre = "T1204.002, T1036"
         severity = "high"
         date = "2026-04-04"
     strings:
+        // Backslash-anchored so names that merely end in "a.exe"
+        // (java.exe, mshta.exe) do not match.
         $path1 = "\\a.exe" ascii wide nocase
-        $path2 = "a.exe" ascii wide nocase
     condition:
-        any of them
+        $path1
 }
 
 rule Coreflood_RAT {
     meta:
         description = "Coreflood RAT — banking trojan / backdoor with remote access capabilities"
-        author = "FIND_EVIL"
+        author = "Reagent"
         case = "nromanoff-win7"
         mitre = "T1219, T1055"
         severity = "critical"
@@ -89,7 +90,7 @@ rule Coreflood_RAT {
 rule PsExec_Lateral_Movement {
     meta:
         description = "PsExec lateral movement — PSEXESVC service and mang.exe payload"
-        author = "FIND_EVIL"
+        author = "Reagent"
         case = "nromanoff-win7"
         mitre = "T1570, T1021.002"
         severity = "critical"
@@ -106,7 +107,7 @@ rule PsExec_Lateral_Movement {
 rule Classified_Document_Access {
     meta:
         description = "Access to classified intelligence documents — data exfiltration indicator"
-        author = "FIND_EVIL"
+        author = "Reagent"
         case = "nromanoff-win7"
         mitre = "T1005, T1083"
         severity = "critical"

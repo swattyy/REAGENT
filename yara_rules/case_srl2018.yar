@@ -7,7 +7,7 @@
 rule Metasploit_PowerShell_Stager {
     meta:
         description = "Metasploit PowerShell web delivery stager using RunAs32"
-        author = "FIND_EVIL"
+        author = "Reagent"
         case = "SRL-2018"
         mitre = "T1059.001"
         severity = "critical"
@@ -23,7 +23,7 @@ rule Metasploit_PowerShell_Stager {
 rule PowerShell_Download_Cradle {
     meta:
         description = "PowerShell download cradle with execution policy bypass"
-        author = "FIND_EVIL"
+        author = "Reagent"
         case = "SRL-2018"
         mitre = "T1059.001, T1140"
         severity = "high"
@@ -40,7 +40,7 @@ rule PowerShell_Download_Cradle {
 rule Squirreldirectory_C2 {
     meta:
         description = "C2 domain indicator — squirreldirectory.com"
-        author = "FIND_EVIL"
+        author = "Reagent"
         case = "SRL-2018"
         mitre = "T1071.001"
         severity = "critical"
@@ -53,7 +53,7 @@ rule Squirreldirectory_C2 {
 rule PowerView_Recon {
     meta:
         description = "PowerView reconnaissance tool functions"
-        author = "FIND_EVIL"
+        author = "Reagent"
         case = "SRL-2018"
         mitre = "T1087, T1018, T1033"
         severity = "high"
@@ -72,7 +72,7 @@ rule PowerView_Recon {
 rule WMI_Lateral_Movement {
     meta:
         description = "WMI lateral movement with explicit credentials"
-        author = "FIND_EVIL"
+        author = "Reagent"
         case = "SRL-2018"
         mitre = "T1047"
         severity = "critical"
@@ -88,7 +88,7 @@ rule WMI_Lateral_Movement {
 rule Meterpreter_Sysnative {
     meta:
         description = "Meterpreter 32-to-64 bit migration via sysnative"
-        author = "FIND_EVIL"
+        author = "Reagent"
         case = "SRL-2018"
         mitre = "T1055"
         severity = "high"
@@ -103,7 +103,7 @@ rule Meterpreter_Sysnative {
 rule Plaintext_Credentials_Shieldbase {
     meta:
         description = "Plaintext domain credentials in commands (spsql account)"
-        author = "FIND_EVIL"
+        author = "Reagent"
         case = "SRL-2018"
         mitre = "T1078"
         severity = "critical"
@@ -117,7 +117,7 @@ rule Plaintext_Credentials_Shieldbase {
 rule ShadowCopy_Enumeration {
     meta:
         description = "Remote Volume Shadow Copy enumeration (possible NTDS.dit targeting)"
-        author = "FIND_EVIL"
+        author = "Reagent"
         case = "SRL-2018"
         mitre = "T1003.003"
         severity = "high"
@@ -132,7 +132,7 @@ rule ShadowCopy_Enumeration {
 rule WinRM_Remote_Execution {
     meta:
         description = "WinRM provider host indicating remote PowerShell execution"
-        author = "FIND_EVIL"
+        author = "Reagent"
         case = "SRL-2018"
         mitre = "T1021.006"
         severity = "medium"

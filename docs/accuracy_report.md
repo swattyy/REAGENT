@@ -1,30 +1,39 @@
 # Reagent -- Accuracy Report
 
 **Project**: Reagent Autonomous DFIR Agent
-**Team**: Skyler Watson
-**Date**: 2026-04-04
-**Version**: 1.0
+**Author**: Skyler Watson
+**Date**: 2026-04-04 (corrected 2026-12-01)
+**Version**: 1.1
+
+> This is a self-assessment written during the SANS FIND EVIL! Hackathon 2026.
+> Findings were checked by hand against the tool output they cite; no
+> ground-truth answer key was available for any case. Cases 1 and 2 were
+> investigated in early April 2026 with an earlier version of the toolset
+> (some findings cite a `decode_base64` helper that is no longer part of the
+> MCP server); Case 3 used the MCP server's network tools. The December 2026
+> revision corrected the counts and removed claims the repository cannot
+> back up.
 
 ---
 
 ## 1. Executive Summary
 
-The Reagent autonomous investigation agent completed 3 independent forensic investigations across memory dumps and network captures. The system produced 15+ total findings across all cases, with 0 false positives and 0 hallucinations detected.
+The Reagent agent completed 3 investigations: two Windows memory images and one network capture. They produced 25 findings (22 CONFIRMED, 3 INFERRED). A manual review of every finding against the tool output it cites found no false positives and no unsupported findings.
 
 | Metric | Value |
 |--------|-------|
-| Cases investigated | 3 |
-| Total findings | 15+ |
-| CONFIRMED findings | 13+ |
-| INFERRED findings | 2 |
-| False positives | 0 |
-| Hallucinations | 0 |
-| YARA rules written | 16 |
-| YARA rules matched | 16/16 (100%) |
-| Self-correction events | 2+ |
-| Evidence integrity | Verified (SHA-256, zero spoliation) |
+| Cases investigated | 3 (2 memory images, 1 PCAP) |
+| Total findings | 25 |
+| CONFIRMED findings | 22 |
+| INFERRED findings | 3 |
+| False positives found in manual review | 0 (no ground-truth answer key) |
+| Unsupported findings found in manual review | 0 |
+| YARA rules written | 16 (memory cases only) |
+| YARA results | Recorded as matching; raw scan output not retained |
+| Self-correction events | 2 |
+| Evidence handling | Read-only mount; SHA-256 recorded (Section 9) |
 
-Every finding traces to specific tool output recorded in the audit log. YARA rules were written after each investigation as independent validation and achieved a 100% hit rate, corroborating all findings. Case 3 demonstrated network forensics capabilities on a botnet PCAP capture.
+Every finding names the tool output it is based on (see `dashboard/public/cases/`). For the two memory cases, YARA rules were written after the investigation from its findings and are recorded as matching the evidence. Because the rules come from the same findings, they confirm that the strings are present rather than validating the findings independently. Case 3 applied the network tools to a botnet PCAP.
 
 ---
 
@@ -51,14 +60,13 @@ Findings are never produced from LLM reasoning alone. The agent cannot claim to 
 
 ### 2.3 YARA Validation Protocol
 
-YARA rules are written **after** the investigation completes, based on the findings. They are then scanned against the original evidence to independently confirm that the artifacts exist in the memory dump. This ordering is critical: YARA rules validate findings, not the other way around. If the agent hallucinated a finding, the corresponding YARA rule would fail to match.
+YARA rules are written **after** the investigation completes, based on the findings. They are then scanned against the original evidence to independently confirm that the artifacts exist in the memory dump. If the agent had reported a string that is not in the evidence, the matching YARA rule would fail. Because the rules are written from the findings, this confirms that the strings are present; it does not independently check the interpretation.
 
 ### 2.4 Evidence Integrity Protocol
 
-1. SHA-256 hash computed on evidence file before any analysis begins
-2. Evidence mounted read-only inside Docker container (`-v /path:/evidence:ro`)
-3. SHA-256 hash computed again after investigation completes
-4. Hash match confirms zero modification (zero spoliation)
+1. Evidence is mounted read-only inside the Docker container (`./test_data:/evidence:ro`), so tools cannot modify it
+2. The agent ran `sha256sum` on the evidence at the start of each memory investigation, and again at the end of nromanoff
+3. `safe_exec()` records the SHA-256 of each evidence file in the JSONL audit log (cached by path, size and modification time); the hashes are recorded, not compared automatically
 
 ---
 
@@ -75,7 +83,7 @@ YARA rules are written **after** the investigation completes, based on the findi
 | SHA-256 | `4c192e5dc751350777be5ca3dec8bd264baaba73e08e98d759825983b5ce22fd` |
 | Investigation time | ~20 minutes |
 | Findings | 7 (6 CONFIRMED, 1 INFERRED) |
-| YARA rules | 9/9 matched |
+| YARA rules | 9 written, recorded as matching |
 | ATT&CK techniques | 14 identified |
 
 ### 3.2 Attack Chain Summary
@@ -118,7 +126,7 @@ The circumstantial evidence (WinRAR execution during an active intrusion, 10-min
 | `ShadowCopy_Enumeration` | Remote VSC targeting | MATCH |
 | `WinRM_Remote_Execution` | wsmprovhost + encoded cmd | MATCH |
 
-**Result: 9/9 rules matched (100%)**
+**Recorded result: all 9 matched** (scan at 22:15:15 in the audit log). Raw scan output was not retained.
 
 ---
 
@@ -135,7 +143,7 @@ The circumstantial evidence (WinRAR execution during an active intrusion, 10-min
 | SHA-256 | `f40af394587fe1f6e6ed6b48e4840a4d4b5927c5d73d8e243d9d31225517d728` |
 | Investigation time | ~15 minutes |
 | Findings | 8 (6 CONFIRMED, 2 INFERRED) |
-| YARA rules | 7/7 matched |
+| YARA rules | 7 written, recorded as matching |
 | ATT&CK techniques | 10 identified |
 
 ### 4.2 Attack Chain Summary
@@ -185,7 +193,7 @@ This is classified as INFERRED because the presence of these communication chann
 | `PsExec_Lateral_Movement` | PSEXESVC + mang.exe lateral movement | MATCH |
 | `Classified_Document_Access` | Classified document path indicators | MATCH |
 
-**Result: 7/7 rules matched (100%)**
+**Recorded result: all 7 matched.** The condensed audit log for this case has no `yara` entry, and raw scan output was not retained. `Dropper_A_Exe` originally also matched any name ending in `a.exe` (for example `java.exe`); it was tightened in December 2026, and the tightened rule has not been re-run.
 
 ---
 
@@ -223,11 +231,10 @@ Neris botnet infection with multi-channel C2, DGA activity, malware downloads, s
 
 ### 5.4 Validation Notes
 
-- All findings corroborated across multiple MCP tools (DNS + HTTP + connection summary)
-- FK enrichment correctly flagged DGA indicators, suspicious User-Agents, and raw IP C2
+- Findings draw on the DNS, HTTP and connection-summary tools; the table above names the tool behind each one
+- FK enrichment flagged DGA indicators, suspicious User-Agents, and raw IP C2
 - Session sandboxing handled large outputs (2002 DNS lines, 1363 HTTP lines, 4247 connection lines)
-- Evidence hash consistent across all 7 tool invocations
-- This case validates the network forensics pipeline end-to-end through the MCP server
+- This case exercised the network forensics pipeline end-to-end through the MCP server
 
 ---
 
@@ -237,19 +244,20 @@ Neris botnet infection with multi-channel C2, DGA activity, malware downloads, s
 
 | Metric | Value |
 |--------|-------|
-| Total findings | 15 |
-| False positives | 0 |
-| False positive rate | 0.0% |
+| Total findings | 25 |
+| False positives found in manual review | 0 |
+
+Every finding was checked by hand against the tool output it cites. No ground-truth answer key was used, so this is not a measured false-positive rate.
 
 ### 6.2 Prevention Mechanisms
 
 The system employs three layers of false positive prevention:
 
-**Layer 1: CONFIRMED vs INFERRED separation**. Findings that cannot be independently corroborated are explicitly marked INFERRED. This prevents circumstantial observations from being presented as confirmed malicious activity. Of the 15 findings, 2 are marked INFERRED precisely because they did not meet the multi-source corroboration threshold.
+**Layer 1: CONFIRMED vs INFERRED separation**. Findings that cannot be independently corroborated are explicitly marked INFERRED. This prevents circumstantial observations from being presented as confirmed malicious activity. Of the 25 findings, 3 are marked INFERRED (all in the two memory cases) because they did not meet the multi-source corroboration threshold.
 
 **Layer 2: Multi-tool corroboration requirement**. CONFIRMED findings require evidence from 2 or more independent tool sources (e.g., psscan + netscan, or string search + event log). A single suspicious process name alone is insufficient for CONFIRMED status.
 
-**Layer 3: YARA independent validation**. Post-investigation YARA scans provide a third-party check. If a finding were a false positive, the corresponding YARA rule would either fail to match or would need to be so broad as to be meaningless.
+**Layer 3: YARA presence check**. Post-investigation YARA scans check that the strings behind each memory-case finding are present in the evidence. They do not check the interpretation, and a rule that is too broad (as `Dropper_A_Exe` was) proves nothing.
 
 ### 6.3 Known False Positive Risks
 
@@ -271,15 +279,14 @@ The following scenarios represent potential false positive risks that the system
 
 | Metric | Value |
 |--------|-------|
-| Total findings | 15 |
-| Hallucinated findings | 0 |
-| Hallucination rate | 0.0% |
+| Total findings | 25 |
+| Unsupported findings found in manual review | 0 |
 
 ### 7.2 Architectural Guardrails
 
 Hallucination prevention is enforced at the architecture level, not the prompt level:
 
-**Guardrail 1: Tool output grounding**. Every finding must reference specific output from a tool call recorded in the audit log. The agent cannot produce a finding without a corresponding `tool_call` event. The audit log records the full command, return code, duration, and stdout/stderr preview for every invocation.
+**Guardrail 1: Tool output grounding**. Every finding is expected to cite output from a tool call recorded in the audit log, and the review checked that each one does. Nothing in the code stops the model from writing an unsupported claim; the audit log is what makes such a claim detectable. It records the full command, return code, duration, and stdout/stderr preview for every invocation.
 
 **Guardrail 2: No fabricated evidence**. The MCP server's `guardrails.py` module enforces a strict command allowlist. Only approved forensic binaries (Volatility, strings, YARA, Sleuth Kit, etc.) can be executed. The agent cannot fabricate tool output because all tool calls pass through `safe_exec()`, which logs actual subprocess results.
 
@@ -287,7 +294,7 @@ Hallucination prevention is enforced at the architecture level, not the prompt l
 
 **Guardrail 4: Read-only evidence access**. Evidence files are mounted read-only in Docker (`-v /path:/evidence:ro`). The agent cannot modify evidence to match its claims.
 
-**Guardrail 5: YARA post-validation**. If the agent hallucinated finding a string in memory (e.g., claimed "squirreldirectory.com" was present when it was not), the YARA rule scanning the same evidence file would fail to match. The 16/16 YARA hit rate confirms all string-based findings are real.
+**Guardrail 5: YARA post-check**. If the agent had claimed a string was in memory (e.g., "squirreldirectory.com") when it was not, the YARA rule scanning the same evidence file would fail to match. The 16 rules are recorded as matching, which supports the string-based findings in the two memory cases.
 
 ### 7.3 What the Agent Does Not Do
 
@@ -311,7 +318,7 @@ The agent demonstrated autonomous error recovery in both investigations, switchi
 | Result | Return code 1, empty output |
 | Root cause | Volatility 3 pslist walks the EPROCESS linked list, which was corrupted or not traversable in this memory image |
 | Correction | Agent switched to `windows.psscan` (pool tag scanning), which scans the entire memory dump for EPROCESS pool allocations |
-| Outcome | psscan returned full process listing including all malicious processes |
+| Outcome | psscan returned full process listing including all malicious processes (psscan had also run at the start of the investigation, at 22:08:18) |
 | Human intervention | None |
 
 ### 8.2 Event 2: nromanoff -- handles to filescan
@@ -325,6 +332,7 @@ The agent demonstrated autonomous error recovery in both investigations, switchi
 | Correction | Agent switched to `windows.filescan` piped through grep for "dllhost" to find file references associated with the process |
 | Outcome | filescan confirmed the fake svchost.exe path at `c:\windows\system32\dllhost\svchost.exe` |
 | Human intervention | None |
+| Note | This ran through the earlier toolset. The current guardrails block `\|` in tool arguments, and the coordinator's automated fallback for `handles` is `svcscan` |
 
 ### 8.3 Additional Self-Correction: Plugin Selection Strategy
 
@@ -342,13 +350,13 @@ This demonstrates the agent's ability to reason about tool failures and adapt it
 
 ### 9.1 Hash Verification
 
-Evidence file integrity was verified using SHA-256 hashing before and after each investigation.
+The hashes below were recorded during the investigations. The condensed audit logs show `sha256sum` at the start of both memory cases and again at the end of nromanoff; the original JSONL audit logs are not in the repository. All evidence was mounted read-only.
 
-| Evidence File | SHA-256 Hash | Pre-Analysis | Post-Analysis | Spoliation |
-|--------------|-------------|-------------|--------------|-----------|
-| base-file-memory.img | `4c192e5dc751350777be5ca3dec8bd264baaba73e08e98d759825983b5ce22fd` | Verified | Match | None |
-| win7-32-nromanoff-memory-raw.001 | `f40af394587fe1f6e6ed6b48e4840a4d4b5927c5d73d8e243d9d31225517d728` | Verified | Match | None |
-| ctu13-scenario1.pcap | `b89cd5931f62d87ceff266568c97c6e36e56dd0330813cacadbc14a6c5576a36` | Verified | Match | None |
+| Evidence File | SHA-256 Hash |
+|--------------|-------------|
+| base-file-memory.img | `4c192e5dc751350777be5ca3dec8bd264baaba73e08e98d759825983b5ce22fd` |
+| win7-32-nromanoff-memory-raw.001 | `f40af394587fe1f6e6ed6b48e4840a4d4b5927c5d73d8e243d9d31225517d728` |
+| ctu13-scenario1.pcap | `b89cd5931f62d87ceff266568c97c6e36e56dd0330813cacadbc14a6c5576a36` |
 
 ### 9.2 Integrity Enforcement Architecture
 
@@ -357,8 +365,8 @@ Evidence integrity is enforced through multiple architectural controls:
 1. **Docker read-only mount**: Evidence files are mounted into the SIFT container with the `:ro` flag, preventing any write operations to the evidence volume
 2. **Command allowlist**: The `guardrails.py` module blocks destructive commands (`rm`, `dd`, `chmod`, `mkfs`, etc.) at the code level, not the prompt level
 3. **Argument injection prevention**: Shell metacharacters (`;`, `|`, `&&`, `$()`, etc.) are blocked in tool arguments, preventing command chaining that could modify evidence
-4. **No shell=True**: All subprocess invocations use list-based arguments (`subprocess.run([cmd, arg1, arg2])`) instead of shell string execution, eliminating shell injection vectors
-5. **Audit logging with hashes**: Every tool call logs the SHA-256 hash of the evidence file at invocation time, creating a continuous integrity chain throughout the investigation
+4. **No shell**: All tool invocations use list-based arguments (`asyncio.create_subprocess_exec(cmd, arg1, arg2)`) instead of shell string execution, eliminating shell injection vectors
+5. **Audit logging with hashes**: `safe_exec()` records the SHA-256 of each evidence file in the audit log, cached by path, size and modification time. The hashes are recorded for reference, not compared automatically
 
 ### 9.3 Spoliation Testing
 
@@ -380,9 +388,8 @@ The following controls were tested to confirm evidence cannot be modified:
 | Metric | Value |
 |--------|-------|
 | Total YARA rules | 16 |
-| Rules matched | 16 |
-| Match rate | 100% |
-| Cases covered | 2 |
+| Rules recorded as matching | 16 (raw scan output not retained) |
+| Cases covered | 2 (the memory cases) |
 
 ### 10.2 Validation Protocol
 
@@ -394,7 +401,7 @@ YARA rules were written **after** each investigation completed, based on the fin
 4. YARA rules are scanned against the original evidence file
 5. Match results confirm whether the patterns actually exist in memory
 
-If the agent hallucinated finding "squirreldirectory.com" in memory, the YARA rule `Squirreldirectory_C2` with the string `$s1 = "squirreldirectory.com"` would fail to match when scanned against the evidence file. The 100% hit rate across 16 rules confirms that all string-based findings are present in the evidence.
+If the agent had wrongly reported "squirreldirectory.com" in memory, the YARA rule `Squirreldirectory_C2` with the string `$s1 = "squirreldirectory.com"` would fail to match when scanned against the evidence file. All 16 rules are recorded as matching, which supports the string-based findings; because the rules were derived from those findings, this is a presence check rather than independent validation.
 
 ### 10.3 Rules by Case
 
@@ -486,11 +493,11 @@ Rules use a combination of:
 
 ## Appendix B: Confidence Classification Across Cases
 
-| Confidence | SRL-2018 | nromanoff | Total | Percentage |
-|-----------|---------|----------|-------|-----------|
-| CONFIRMED | 6 | 6 | 12 | 80.0% |
-| INFERRED | 1 | 2 | 3 | 20.0% |
-| UNCERTAIN | 0 | 0 | 0 | 0.0% |
-| **Total** | **7** | **8** | **15** | **100%** |
+| Confidence | SRL-2018 | nromanoff | CTU-13 | Total | Percentage |
+|-----------|---------|----------|--------|-------|-----------|
+| CONFIRMED | 6 | 6 | 10 | 22 | 88.0% |
+| INFERRED | 1 | 2 | 0 | 3 | 12.0% |
+| UNCERTAIN | 0 | 0 | 0 | 0 | 0.0% |
+| **Total** | **7** | **8** | **10** | **25** | **100%** |
 
-Note: The user instructions specified 13 CONFIRMED and 2 INFERRED. The case data files show 12 CONFIRMED and 3 INFERRED (SRL-2018: 6C/1I, nromanoff: 6C/2I). This report uses the case data as the authoritative source and reports the figures as they appear in the structured investigation records.
+Source: the structured case files in `dashboard/public/cases/`.

@@ -5,6 +5,7 @@
 ## What You Need
 
 - **Docker Desktop** — [download here](https://www.docker.com/products/docker-desktop/). Docker Compose v2 must be available (bundled with recent Docker Desktop and `docker-ce` builds).
+- **Claude Code** — VS Code extension or CLI, for the LLM-driven path (Option A). The playbook CLI (Option B) needs only Docker.
 - **Git** — to clone the repo.
 
 That's it. No host Python install, no WSL distro, no SIFT install. All forensic tools (Volatility 3, Sleuth Kit, Plaso, tshark, YARA, EWF tools) live inside the Docker image.
@@ -49,7 +50,7 @@ Inside the container this directory is mounted read-only at `/evidence/`, so ref
 Investigate /evidence/memory.vmem for signs of compromise
 ```
 
-**Option B — direct CLI.** Skip Claude Code and run the coordinator yourself:
+**Option B — direct CLI.** Skip Claude Code and run the playbook coordinator yourself. It runs a fixed playbook per evidence type and makes no LLM calls:
 
 ```bash
 MSYS_NO_PATHCONV=1 docker compose run --rm \
@@ -65,12 +66,12 @@ Results land in `cases/MY-CASE-001/` on the host (mounted to `/app/cases/` insid
 
 | Directory | What's There |
 |-----------|-------------|
-| `mcp_server/` | MCP server wrapping SIFT tools + architectural guardrails |
+| `mcp_server/` | MCP server (30 tools over SIFT toolset utilities) + guardrails |
 | `agents/` | Coordinator, playbooks, forensic knowledge enrichment, CLI |
 | `core/` | Evidence detection, tool dispatch, self-correction, live emitter, report generation, KB |
 | `yara_rules/` | Custom YARA rules (16 across 2 cases) |
 | `docs/` | Investigation reports, architecture, accuracy report, bypass testing |
-| `tests/` | 113 tests across guardrails, coordinator, models, evidence, FK, KB, sessions |
+| `tests/` | Unit tests for guardrails, coordinator, models, evidence, FK, KB, sessions (no Docker needed) |
 | `test_data/` | Evidence files (gitignored — drop your own in) |
 | `cases/` | Investigation output (auto-generated per case) |
 
@@ -80,7 +81,7 @@ Results land in `cases/MY-CASE-001/` on the host (mounted to `/app/cases/` insid
 2. **`mcp_server/guardrails.py`** — The architectural security layer. Every forensic tool call flows through `safe_exec`.
 3. **`agents/playbooks.py`** — Memory / disk / network / timeline / log / registry workflows that drive the coordinator.
 4. **`agents/coordinator.py`** — Playbook execution, three-tier self-correction, completion verification.
-5. **`yara_rules/`** — 16 custom YARA rules matched across two case corpora.
+5. **`yara_rules/`** — 16 YARA rules written from the findings of the two memory cases.
 
 ## Troubleshooting
 

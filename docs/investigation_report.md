@@ -163,17 +163,21 @@ Analysis of a 2GB Windows memory dump from host **base-file.shieldbase.lan** (17
 
 ## 7. YARA Detection Results
 
-Custom YARA rules scanned against the memory dump:
+Custom YARA rules in `yara_rules/case_srl2018.yar`, scanned against the memory dump:
 
-| Rule | Result |
+| Rule | Recorded result |
 |------|--------|
-| Metasploit_PowerShell_Stager | **MATCH** |
-| PowerShell_Download_Cradle | **MATCH** |
-| Squirreldirectory_C2 | **MATCH** |
-| PowerView_Recon | **MATCH** |
-| WMI_Lateral_Movement | **MATCH** |
-| Plaintext_Credentials | **MATCH** |
-| Meterpreter_Sysnative | No match (encoding) |
+| Metasploit_PowerShell_Stager | MATCH |
+| PowerShell_Download_Cradle | MATCH |
+| Squirreldirectory_C2 | MATCH |
+| PowerView_Recon | MATCH |
+| WMI_Lateral_Movement | MATCH |
+| Meterpreter_Sysnative | MATCH |
+| Plaintext_Credentials_Shieldbase | MATCH |
+| ShadowCopy_Enumeration | MATCH |
+| WinRM_Remote_Execution | MATCH |
+
+An earlier draft of this table listed a 7-rule set and recorded `Meterpreter_Sysnative` as not matching. The 9 rules above are the committed version; `docs/accuracy_report.md` records all 9 as matching. Raw scan output was not retained.
 
 ---
 
@@ -217,7 +221,7 @@ Custom YARA rules scanned against the memory dump:
 | Volatility 3 | windows.malfind | Injected code detection |
 | strings + grep | ASCII + Unicode | Artifact extraction (inside Docker) |
 | sha256sum | Evidence hashing | Integrity verification |
-| Custom YARA rules | 7 rules | Malware signature detection |
+| Custom YARA rules | 9 rules | Malware signature detection |
 
 **Note**: Volatility 3 plugins that walk the EPROCESS linked list (pslist, cmdline, dlllist, envars, getsids) returned empty for this image. Pool-scanning plugins (psscan, netscan, modscan) worked correctly. This is a known Vol3 behavior for certain memory images.
 

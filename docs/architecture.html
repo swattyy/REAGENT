@@ -260,7 +260,7 @@
         Claude Code / Cursor
       </div>
       <div class="comp-detail">
-        <em>Reasoning engine</em> (Claude Sonnet 4.6)<br>
+        <em>Reasoning engine</em> (Claude, via Claude Code)<br>
         Autonomous investigation orchestration<br>
         Self-correction loop on tool failures<br>
         MITRE ATT&CK mapping & correlation
@@ -275,7 +275,7 @@
 
   <!-- Col 2: MCP Zone -->
   <div class="zone zone-mcp">
-    <span class="zone-label">Shared Dispatch + Guardrails (Host)</span>
+    <span class="zone-label">Shared Dispatch + Guardrails (in container)</span>
     <div class="comp">
       <div class="comp-name">
         <span class="icon" style="background: linear-gradient(135deg, #10b981, #059669);">M</span>
@@ -317,12 +317,12 @@
     <div class="comp">
       <div class="comp-name">
         <span class="icon" style="background: linear-gradient(135deg, #06b6d4, #0891b2);">D</span>
-        Docker Exec Router
+        Docker Runtime
       </div>
       <div class="comp-detail">
-        <em>agents/tools.py</em><br>
-        Auto-detect container by image name<br>
-        Route validated cmds &rarr; container
+        <em>.mcp.json</em> &rarr; <em>docker compose run</em><br>
+        MCP server and coordinator run inside<br>
+        the reagent-sift container
       </div>
     </div>
   </div>
@@ -352,7 +352,7 @@
       </div>
       <div class="tool-card">
         <div class="name"><span class="icon">Y</span> YARA</div>
-        <div class="info">9 custom rules</div>
+        <div class="info">16 case rules</div>
       </div>
       <div class="tool-card">
         <div class="name"><span class="icon">S</span> Strings</div>
@@ -441,7 +441,7 @@
       <div class="name"><span class="icon">!</span> Zero Spoliation</div>
       <div class="info">
         Evidence mounted <em>read-only</em><br>
-        Hash verified before &amp; after analysis<br>
+        SHA-256 recorded in the audit log<br>
         No write operations permitted
       </div>
     </div>
@@ -466,7 +466,7 @@
     </div>
     <div class="gr-item">
       <span class="badge badge-arch">ARCH</span>
-      <span class="desc"><strong>Path validation</strong> — args checked against /evidence/</span>
+      <span class="desc"><strong>Path validation</strong> — every evidence path checked against /evidence/ in safe_exec</span>
     </div>
     <div class="gr-item">
       <span class="badge badge-arch">ARCH</span>
